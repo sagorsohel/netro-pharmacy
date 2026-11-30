@@ -37,6 +37,6 @@ export const baseApi = createApi({
       return headers;
     },
   }),
-  tagTypes: ['Auth', 'Medicines', 'Invoices', 'Stats', 'Patients', 'Staff', 'Pharmacy', 'Customers'],
+  tagTypes: ['Auth', 'Medicines', 'Invoices', 'Stats', 'Patients', 'Staff', 'Pharmacy', 'Customers', 'PackagingPresets'],
   endpoints: () => ({}),
 });

@@ -156,10 +156,10 @@ export const InventoryPage: React.FC = () => {
                       {/* Multi-unit breakdown */}
                       <td className="py-3 px-4 font-mono text-[11px] text-slate-600">
                         <div>
-                          <span className="font-bold text-dark">{med.cartonQty}</span> Cartons
+                          <span className="font-bold text-dark">{med.cartonQty}</span> {med.mainPackaging || 'Boxes'}
                         </div>
                         <div className="text-[10px] text-slate-400">
-                          {med.packetPerCarton} pkts/ctn • {med.piecePerPacket} pcs/pkt
+                          {med.quantityPerBox || med.packetPerCarton} {med.subPackaging || 'strips'}/{med.mainPackaging || 'box'} • {med.quantityPerStrip || med.piecePerPacket} {med.smallestUnit || 'pcs'}/{med.subPackaging || 'strip'}
                         </div>
                       </td>
 
@@ -174,7 +174,7 @@ export const InventoryPage: React.FC = () => {
                               : 'bg-emerald-100 text-emerald-800'
                           }`}
                         >
-                          {Number(med.totalPieces).toLocaleString()} pcs
+                          {Number(med.totalPieces).toLocaleString()} {med.smallestUnit || 'pcs'}
                         </span>
                       </td>
 

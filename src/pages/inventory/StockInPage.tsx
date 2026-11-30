@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useCreateMedicineMutation } from '../../store/api/medicineApi';
+import { useGetPackagingPresetsQuery } from '../../store/api/packagingPresetApi';
+import { useAppSelector } from '../../store/hooks';
 import {
   ArrowLeft,
   Pill,
@@ -8,41 +10,104 @@ import {
   PlusCircle,
   DollarSign,
   AlertCircle,
-  CheckCircle2,
+  Sparkles,
+  Settings as SettingsIcon,
+  Calculator,
+  ArrowRight,
 } from 'lucide-react';
 
 export const StockInPage: React.FC = () => {
   const navigate = useNavigate();
+  const { pharmacy } = useAppSelector((state) => state.auth);
+  const pharmacyId = pharmacy?.id || 1001;
+
+  // Presets from Settings
+  const { data: presetsResponse } = useGetPackagingPresetsQuery({ pharmacyId });
+  const presets = presetsResponse?.data || [];
+
   const [createMedicine, { isLoading }] = useCreateMedicineMutation();
 
-  // Form State
+  // Drug Basics
   const [name, setName] = useState('');
   const [generic, setGeneric] = useState('');
   const [category, setCategory] = useState('Tablet');
-  const [supplier, setSupplier] = useState('Square Pharmaceuticals');
+  const [supplier, setSupplier] = useState('Square Pharmaceuticals PLC');
 
-  // Multi-unit packaging
-  const [cartonQty, setCartonQty] = useState<number>(10);
-  const [packetPerCarton, setPacketPerCarton] = useState<number>(20);
-  const [piecePerPacket, setPiecePerPacket] = useState<number>(10);
+  // The 4 Core Packaging Fields (As requested by user)
+  // 1. Packaging Type (Box / Bottle / Tube / Vial)
+  const [mainPackaging, setMainPackaging] = useState('Box');
+  // 2. Inner Packaging (Strip / Sachet / Piece / Bottle / Tube)
+  const [subPackaging, setSubPackaging] = useState('Strip');
+  // Smallest unit (Tablet / Capsule / ml / Drops / gm)
+  const [smallestUnit, setSmallestUnit] = useState('Tablet');
+  // 3. Quantity Per Box (কয়টি Strip)
+  const [quantityPerBox, setQuantityPerBox] = useState<number>(10);
+  // 4. Quantity Per Strip (কয়টি Tablet)
+  const [quantityPerStrip, setQuantityPerStrip] = useState<number>(10);
+
+  // Stock received
+  const [cartonQty, setCartonQty] = useState<number>(10); // Number of Boxes received
 
   // Pricing & Batch
   const [unitSellingPrice, setUnitSellingPrice] = useState<string>('3.50');
   const [stripSellingPrice, setStripSellingPrice] = useState<string>('35.00');
+  const [boxSellingPrice, setBoxSellingPrice] = useState<string>('350.00');
   const [batchNo, setBatchNo] = useState(`BATCH-${Date.now().toString().slice(-4)}`);
   const [expiryDate, setExpiryDate] = useState('2027-12-31');
-  const [minThresholdPieces, setMinThresholdPieces] = useState<number>(200);
+  const [minThresholdPieces, setMinThresholdPieces] = useState<number>(100);
 
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
-  // Dynamic calculation
-  const totalPieces = cartonQty * packetPerCarton * piecePerPacket;
+  // Auto-apply default preset on initial load if available
+  useEffect(() => {
+    if (presets.length > 0) {
+      const def = presets.find((p) => p.isDefault) || presets[0];
+      if (def) {
+        setMainPackaging(def.mainPackaging || 'Box');
+        setSubPackaging(def.subPackaging || 'Strip');
+        setSmallestUnit(def.smallestUnit || 'Tablet');
+        setQuantityPerBox(Number(def.quantityPerBox) || 10);
+        setQuantityPerStrip(Number(def.quantityPerStrip) || 10);
+      }
+    }
+  }, [presetsResponse]);
 
-  const handlePiecePriceChange = (val: string) => {
+  // Dynamic calculations
+  const totalPerBox = quantityPerBox * quantityPerStrip;
+  const totalPieces = cartonQty * totalPerBox;
+
+  const applyPreset = (preset: typeof presets[0]) => {
+    setMainPackaging(preset.mainPackaging);
+    setSubPackaging(preset.subPackaging);
+    setSmallestUnit(preset.smallestUnit);
+    setQuantityPerBox(Number(preset.quantityPerBox) || 10);
+    setQuantityPerStrip(Number(preset.quantityPerStrip) || 10);
+
+    // Recalculate strip & box selling prices based on unit price
+    const unitPriceNum = parseFloat(unitSellingPrice) || 0;
+    if (unitPriceNum > 0) {
+      const stripP = unitPriceNum * Number(preset.quantityPerStrip);
+      setStripSellingPrice(stripP.toFixed(2));
+      setBoxSellingPrice((stripP * Number(preset.quantityPerBox)).toFixed(2));
+    }
+  };
+
+  const handleUnitPriceChange = (val: string) => {
     setUnitSellingPrice(val);
     const num = parseFloat(val);
-    if (!isNaN(num)) {
-      setStripSellingPrice((num * piecePerPacket).toFixed(2));
+    if (!isNaN(num) && num > 0) {
+      const stripP = num * quantityPerStrip;
+      setStripSellingPrice(stripP.toFixed(2));
+      setBoxSellingPrice((stripP * quantityPerBox).toFixed(2));
+    }
+  };
+
+  const handleStripPriceChange = (val: string) => {
+    setStripSellingPrice(val);
+    const num = parseFloat(val);
+    if (!isNaN(num) && num > 0 && quantityPerStrip > 0) {
+      setUnitSellingPrice((num / quantityPerStrip).toFixed(2));
+      setBoxSellingPrice((num * quantityPerBox).toFixed(2));
     }
   };
 
@@ -53,6 +118,9 @@ export const StockInPage: React.FC = () => {
     if (!name.trim()) return setErrorBanner('Medicine brand name is required.');
     if (!generic.trim()) return setErrorBanner('Generic composition is required.');
     if (!unitSellingPrice) return setErrorBanner('Unit selling price is required.');
+    if (quantityPerBox <= 0 || quantityPerStrip <= 0) {
+      return setErrorBanner('Quantity Per Box and Quantity Per Strip must be greater than 0.');
+    }
 
     try {
       await createMedicine({
@@ -60,12 +128,21 @@ export const StockInPage: React.FC = () => {
         generic: generic.trim(),
         category,
         supplier: supplier.trim(),
+        // 4 Core Packaging Fields
+        mainPackaging,
+        subPackaging,
+        smallestUnit,
+        quantityPerBox,
+        quantityPerStrip,
+        // Sync with legacy carton/packet fields for existing POS compatibility
         cartonQty,
-        packetPerCarton,
-        piecePerPacket,
+        packetPerCarton: quantityPerBox,
+        piecePerPacket: quantityPerStrip,
         totalPieces,
+        // Pricing
         unitSellingPrice,
         stripSellingPrice,
+        boxSellingPrice,
         batchNo: batchNo.trim(),
         expiryDate,
         minThresholdPieces,
@@ -88,9 +165,13 @@ export const StockInPage: React.FC = () => {
           <ArrowLeft className="h-4 w-4" />
           <span>Back to Medicine Stock</span>
         </Link>
-        <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">
-          Dedicated Stock-In Page
-        </span>
+        <Link
+          to="/settings"
+          className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 transition-colors flex items-center gap-1.5"
+        >
+          <SettingsIcon className="h-3.5 w-3.5 text-slate-500" />
+          <span>প্যাকেজিং সেটিংস (Settings)</span>
+        </Link>
       </div>
 
       {/* Main Card */}
@@ -98,10 +179,10 @@ export const StockInPage: React.FC = () => {
         <div>
           <h1 className="text-xl font-black text-dark tracking-tight flex items-center gap-2">
             <PlusCircle className="h-6 w-6 text-emerald-600" />
-            <span>Stock-In New Medicine Batch</span>
+            <span>Stock-In New Medicine (নতুন ওষুধ স্টক-ইন)</span>
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Register a new drug brand, configure multi-unit packaging ratios, prices, and batch expiry.
+            ব্র্যান্ডের নাম, ৪-স্টেপ প্যাকেজিং অনুপাত (Packaging Type, Inner Packaging, Qty Per Box, Qty Per Strip), মূল্য এবং মেয়াদ নির্ধারণ করুন।
           </p>
         </div>
 
@@ -165,6 +246,7 @@ export const StockInPage: React.FC = () => {
                   <option value="Injection">Injection (IV/IM)</option>
                   <option value="Ointment">Ointment / Cream</option>
                   <option value="Inhaler">Inhaler / Resp</option>
+                  <option value="Sachet">Sachet / Powder</option>
                 </select>
               </div>
 
@@ -181,35 +263,163 @@ export const StockInPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Section 2: Multi-Unit Packaging System */}
+          {/* Section 2: 4-Field Simplified Packaging Information */}
           <div className="space-y-4 pt-2">
             <div className="border-b border-slate-100 pb-2 flex items-center justify-between">
               <h3 className="text-xs font-bold text-dark uppercase tracking-wider flex items-center gap-2">
                 <Boxes className="h-4 w-4 text-emerald-600" />
-                <span>2. Multi-Unit Packaging Breakdown</span>
+                <span>2. Packaging Information (প্যাকেজিং তথ্য)</span>
               </h3>
               <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                Auto-Conversion
+                স্বয়ংক্রিয় হিসাব (Auto-Calculation)
               </span>
             </div>
 
-            <div className="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-200/70 flex flex-col sm:flex-row items-center justify-between gap-4">
-              <div className="text-center sm:text-left">
-                <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block">
-                  Total Calculated Stock In Pieces
-                </span>
-                <div className="text-2xl font-black text-emerald-900 font-mono mt-0.5">
-                  {totalPieces.toLocaleString()} Pieces
+            {/* Presets Quick-Selector Row */}
+            {presets.length > 0 && (
+              <div className="bg-slate-50/80 p-3 rounded-2xl border border-slate-200/80 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                    <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                    <span>ফার্মেসির সংরক্ষিত প্রিসেট সিলেক্ট করুন (Quick Apply Preset):</span>
+                  </span>
+                  <Link
+                    to="/settings"
+                    className="text-[10px] font-bold text-emerald-700 hover:underline"
+                  >
+                    + নতুন প্রিসেট যুক্ত করুন
+                  </Link>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {presets.map((preset) => {
+                    const isSelected =
+                      mainPackaging === preset.mainPackaging &&
+                      subPackaging === preset.subPackaging &&
+                      quantityPerBox === Number(preset.quantityPerBox) &&
+                      quantityPerStrip === Number(preset.quantityPerStrip);
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => applyPreset(preset)}
+                        className={`text-[11px] px-3 py-1.5 rounded-xl font-medium border transition-all cursor-pointer flex items-center gap-1.5 ${
+                          isSelected
+                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/50'
+                        }`}
+                      >
+                        <span>{preset.name}</span>
+                        <span className={`text-[10px] px-1.5 py-0.2 rounded-md font-mono ${isSelected ? 'bg-emerald-700 text-emerald-100' : 'bg-slate-100 text-slate-600'}`}>
+                          {preset.quantityPerBox}×{preset.quantityPerStrip}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-              <div className="text-[11px] font-mono text-emerald-800 bg-white px-3 py-1.5 rounded-xl border border-emerald-200">
-                {cartonQty} Cartons × {packetPerCarton} Packets × {piecePerPacket} Pcs = {totalPieces} Pcs
+            )}
+
+            {/* The 4 Exact Fields Requested by User */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {/* Field 1: Packaging Type */}
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700">
+                  1. Packaging Type <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={mainPackaging}
+                  onChange={(e) => setMainPackaging(e.target.value)}
+                  placeholder="e.g. Box, Bottle, Tube"
+                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  required
+                />
+                <span className="text-[10px] text-slate-400 block">Box / Bottle / Tube / Vial</span>
+              </div>
+
+              {/* Field 2: Inner Packaging */}
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700">
+                  2. Inner Packaging <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={subPackaging}
+                  onChange={(e) => setSubPackaging(e.target.value)}
+                  placeholder="e.g. Strip, Bottle, Tube"
+                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  required
+                />
+                <span className="text-[10px] text-slate-400 block">Strip / Sachet / Piece / Bottle</span>
+              </div>
+
+              {/* Field 3: Quantity Per Box */}
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700">
+                  3. Quantity Per Box (Strip Per Box) <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  value={quantityPerBox}
+                  onChange={(e) => {
+                    const val = Math.max(1, parseInt(e.target.value, 10) || 1);
+                    setQuantityPerBox(val);
+                    const stripP = parseFloat(stripSellingPrice) || 0;
+                    if (stripP > 0) setBoxSellingPrice((stripP * val).toFixed(2));
+                  }}
+                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  required
+                />
+                <span className="text-[10px] text-slate-400 block">১ {mainPackaging}-এ কয়টি {subPackaging}</span>
+              </div>
+
+              {/* Field 4: Quantity Per Strip */}
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700">
+                  4. Quantity Per Strip (Tablet Per Strip) <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  value={quantityPerStrip}
+                  onChange={(e) => {
+                    const val = Math.max(1, parseInt(e.target.value, 10) || 1);
+                    setQuantityPerStrip(val);
+                    const unitPrice = parseFloat(unitSellingPrice) || 0;
+                    if (unitPrice > 0) {
+                      const stripP = unitPrice * val;
+                      setStripSellingPrice(stripP.toFixed(2));
+                      setBoxSellingPrice((stripP * quantityPerBox).toFixed(2));
+                    }
+                  }}
+                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  required
+                />
+                <span className="text-[10px] text-slate-400 block">১ {subPackaging}-এ কয়টি {smallestUnit}</span>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {/* Smallest Unit & Received Box Quantity */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
               <div className="space-y-1">
-                <label className="font-bold text-slate-700">Carton Quantity Received</label>
+                <label className="font-bold text-slate-700">
+                  Smallest Unit Name (সবচেয়ে ছোট একক)
+                </label>
+                <input
+                  type="text"
+                  value={smallestUnit}
+                  onChange={(e) => setSmallestUnit(e.target.value)}
+                  placeholder="Tablet / Capsule / ml / Drops / Piece"
+                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  required
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-bold text-slate-700">
+                  Received Quantity in {mainPackaging}s (কতটি {mainPackaging} রিসিভ হলো)
+                </label>
                 <input
                   type="number"
                   min="0"
@@ -217,38 +427,56 @@ export const StockInPage: React.FC = () => {
                   onChange={(e) => setCartonQty(Math.max(0, parseInt(e.target.value, 10) || 0))}
                   className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
-                <span className="text-[10px] text-slate-400">Total physical cartons/boxes</span>
+              </div>
+            </div>
+
+            {/* Live Auto-Calculation Card matching user's exact specification */}
+            <div className="p-5 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-3">
+              <div className="flex items-center justify-between border-b border-emerald-200/80 pb-2">
+                <div className="flex items-center gap-2">
+                  <Calculator className="h-4 w-4 text-emerald-700" />
+                  <span className="font-black text-xs text-emerald-900 uppercase tracking-wider">
+                    প্যাকেজিং ও মোট স্টক হিসাব (Live Calculation)
+                  </span>
+                </div>
+                <span className="text-[11px] font-mono font-bold text-emerald-800">
+                  {name || 'Napa 500mg'}
+                </span>
               </div>
 
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">Packets per Carton (Strips)</label>
-                <input
-                  type="number"
-                  min="1"
-                  value={packetPerCarton}
-                  onChange={(e) => setPacketPerCarton(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                />
-                <span className="text-[10px] text-slate-400">Strips/packets inside each carton</span>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                <div className="bg-white p-2.5 rounded-xl border border-emerald-200 shadow-2xs">
+                  <span className="text-[10px] text-slate-400 font-bold uppercase block">1 {mainPackaging}</span>
+                  <span className="text-sm font-black text-dark font-mono mt-0.5 block">
+                    {quantityPerBox} {subPackaging}s
+                  </span>
+                </div>
+                <div className="bg-white p-2.5 rounded-xl border border-emerald-200 shadow-2xs">
+                  <span className="text-[10px] text-slate-400 font-bold uppercase block">1 {subPackaging}</span>
+                  <span className="text-sm font-black text-dark font-mono mt-0.5 block">
+                    {quantityPerStrip} {smallestUnit}s
+                  </span>
+                </div>
+                <div className="bg-white p-2.5 rounded-xl border border-emerald-200 shadow-2xs">
+                  <span className="text-[10px] text-slate-400 font-bold uppercase block">Total per {mainPackaging}</span>
+                  <span className="text-sm font-black text-emerald-700 font-mono mt-0.5 block">
+                    {totalPerBox.toLocaleString()} {smallestUnit}s
+                  </span>
+                </div>
+                <div className="bg-emerald-600 text-white p-2.5 rounded-xl shadow-sm">
+                  <span className="text-[10px] text-emerald-100 font-bold uppercase block">Grand Total Stock</span>
+                  <span className="text-sm font-black font-mono mt-0.5 block">
+                    {totalPieces.toLocaleString()} {smallestUnit}s
+                  </span>
+                </div>
               </div>
 
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">Pieces per Packet</label>
-                <input
-                  type="number"
-                  min="1"
-                  value={piecePerPacket}
-                  onChange={(e) => {
-                    const val = Math.max(1, parseInt(e.target.value, 10) || 1);
-                    setPiecePerPacket(val);
-                    const unitPrice = parseFloat(unitSellingPrice);
-                    if (!isNaN(unitPrice)) {
-                      setStripSellingPrice((unitPrice * val).toFixed(2));
-                    }
-                  }}
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                />
-                <span className="text-[10px] text-slate-400">Individual pills/tablets in a strip</span>
+              <div className="text-[11px] font-mono text-emerald-900 bg-white/70 px-3 py-1.5 rounded-xl border border-emerald-200/60 flex items-center justify-center gap-2">
+                <span>{cartonQty} {mainPackaging}s</span>
+                <ArrowRight className="h-3 w-3 text-emerald-600" />
+                <span>{cartonQty * quantityPerBox} {subPackaging}s</span>
+                <ArrowRight className="h-3 w-3 text-emerald-600" />
+                <span className="font-bold text-emerald-800">{totalPieces.toLocaleString()} {smallestUnit}s</span>
               </div>
             </div>
           </div>
@@ -262,29 +490,52 @@ export const StockInPage: React.FC = () => {
               </h3>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <div className="space-y-1">
-                <label className="font-bold text-slate-700">Unit Price (Tk / pc)</label>
+                <label className="font-bold text-slate-700">
+                  Unit Price (৳ / {smallestUnit}) <span className="text-rose-500">*</span>
+                </label>
                 <input
                   type="number"
                   step="0.01"
                   value={unitSellingPrice}
-                  onChange={(e) => handlePiecePriceChange(e.target.value)}
+                  onChange={(e) => handleUnitPriceChange(e.target.value)}
                   className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   required
                 />
+                <span className="text-[10px] text-slate-400">প্রতি {smallestUnit}-এর বিক্রয়মূল্য</span>
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-slate-700">Strip Price (Tk / strip)</label>
+                <label className="font-bold text-slate-700">
+                  Strip Price (৳ / {subPackaging})
+                </label>
                 <input
                   type="number"
                   step="0.01"
                   value={stripSellingPrice}
-                  onChange={(e) => setStripSellingPrice(e.target.value)}
+                  onChange={(e) => handleStripPriceChange(e.target.value)}
                   className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  required
                 />
+                <span className="text-[10px] text-slate-400">
+                  {quantityPerStrip} {smallestUnit}s = ৳{stripSellingPrice}
+                </span>
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-bold text-slate-700">
+                  Box Price (৳ / {mainPackaging})
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={boxSellingPrice}
+                  onChange={(e) => setBoxSellingPrice(e.target.value)}
+                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                />
+                <span className="text-[10px] text-slate-400">
+                  {quantityPerBox} {subPackaging}s = ৳{boxSellingPrice}
+                </span>
               </div>
 
               <div className="space-y-1">
@@ -293,8 +544,7 @@ export const StockInPage: React.FC = () => {
                   type="text"
                   value={batchNo}
                   onChange={(e) => setBatchNo(e.target.value)}
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  required
+                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold"
                 />
               </div>
 
@@ -304,48 +554,46 @@ export const StockInPage: React.FC = () => {
                   type="date"
                   value={expiryDate}
                   onChange={(e) => setExpiryDate(e.target.value)}
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  required
+                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-bold text-slate-700">Low Stock Alert Level ({smallestUnit}s)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={minThresholdPieces}
+                  onChange={(e) => setMinThresholdPieces(parseInt(e.target.value, 10) || 0)}
+                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono"
                 />
               </div>
             </div>
-
-            <div className="space-y-1 sm:w-1/2">
-              <label className="font-bold text-slate-700">Low Stock Reorder Threshold (Pieces)</label>
-              <input
-                type="number"
-                value={minThresholdPieces}
-                onChange={(e) => setMinThresholdPieces(parseInt(e.target.value, 10) || 100)}
-                className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-emerald-500"
-              />
-              <span className="text-[10px] text-slate-400">
-                Triggers warning dashboard alert when total pieces fall below this number.
-              </span>
-            </div>
           </div>
 
-          {/* Submit Actions */}
-          <div className="pt-6 border-t border-slate-100 flex items-center justify-end gap-3">
-            <Link
-              to="/inventory"
-              className="h-10 px-4 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 font-bold transition-colors cursor-pointer flex items-center"
+          {/* Form Actions */}
+          <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => navigate('/inventory')}
+              className="px-5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
             >
               Cancel
-            </Link>
+            </button>
             <button
               type="submit"
               disabled={isLoading}
-              className="h-10 px-6 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-2 shadow-sm shadow-emerald-600/25 transition-all disabled:opacity-50 cursor-pointer"
+              className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
             >
               {isLoading ? (
                 <>
                   <div className="h-4 w-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  <span>Recording Medicine...</span>
+                  <span>Saving Medicine Stock...</span>
                 </>
               ) : (
                 <>
-                  <CheckCircle2 className="h-4 w-4" />
-                  <span>Stock-In Medicine & Save</span>
+                  <PlusCircle className="h-4 w-4" />
+                  <span>Confirm & Save Medicine (সংরক্ষণ করুন)</span>
                 </>
               )}
             </button>
