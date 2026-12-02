@@ -34,6 +34,13 @@ import {
   Sparkles,
   PlusCircle,
 } from 'lucide-react';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../../components/ui/select';
 
 const UNIT_TYPE_SUGGESTIONS = [
   'Base Unit',
@@ -376,6 +383,21 @@ export const ProductSettingsPage: React.FC = () => {
   const basePerBox = quantityPerBox * quantityPerStrip;
   const basePerCarton = boxesPerCarton * basePerBox;
 
+  // Build deduplicated shadcn Select options from active Units + fallback current value
+  const buildUnitOptions = (currentValue: string) => {
+    const map = new Map<string, { value: string; label: string }>();
+    for (const u of allActiveUnits) {
+      map.set(u.nameEn, {
+        value: u.nameEn,
+        label: u.nameBn ? `${u.nameEn} (${u.nameBn})` : u.nameEn,
+      });
+    }
+    if (currentValue && !map.has(currentValue)) {
+      map.set(currentValue, { value: currentValue, label: currentValue });
+    }
+    return Array.from(map.values());
+  };
+
   return (
     <div className="max-w-5xl mx-auto space-y-6 select-none font-sans text-xs pb-12">
       {/* Header + Tab Switcher */}
@@ -478,21 +500,25 @@ export const ProductSettingsPage: React.FC = () => {
                 />
               </div>
 
-              <select
+              <Select
                 value={unitTypeFilter}
-                onChange={(e) => {
-                  setUnitTypeFilter(e.target.value);
+                onValueChange={(val) => {
+                  setUnitTypeFilter(val);
                   setUnitPage(1);
                 }}
-                className="h-9 px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
               >
-                <option value="all">All Unit Types</option>
-                {UNIT_TYPE_SUGGESTIONS.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger className="w-full sm:w-48 h-9 bg-slate-50">
+                  <SelectValue placeholder="All Unit Types" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Unit Types</SelectItem>
+                  {UNIT_TYPE_SUGGESTIONS.map((t) => (
+                    <SelectItem key={t} value={t}>
+                      {t}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
@@ -704,18 +730,22 @@ export const ProductSettingsPage: React.FC = () => {
                       {Math.min(unitPagination.page * unitPagination.limit, unitPagination.total)} of{' '}
                       <strong className="text-dark">{unitPagination.total}</strong> units
                     </span>
-                    <select
-                      value={unitLimit}
-                      onChange={(e) => {
-                        setUnitLimit(Number(e.target.value));
+                    <Select
+                      value={String(unitLimit)}
+                      onValueChange={(val) => {
+                        setUnitLimit(Number(val));
                         setUnitPage(1);
                       }}
-                      className="h-7 px-2 rounded-lg border border-slate-200 bg-white text-[11px] font-bold"
                     >
-                      <option value={5}>5 / page</option>
-                      <option value={10}>10 / page</option>
-                      <option value={20}>20 / page</option>
-                    </select>
+                      <SelectTrigger className="w-28 h-8 bg-white text-[11px] font-bold">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="5">5 / page</SelectItem>
+                        <SelectItem value="10">10 / page</SelectItem>
+                        <SelectItem value="20">20 / page</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
 
                   <div className="flex items-center gap-1.5">
@@ -792,21 +822,25 @@ export const ProductSettingsPage: React.FC = () => {
                 />
               </div>
 
-              <select
+              <Select
                 value={packTypeFilter}
-                onChange={(e) => {
-                  setPackTypeFilter(e.target.value);
+                onValueChange={(val) => {
+                  setPackTypeFilter(val);
                   setPackPage(1);
                 }}
-                className="h-9 px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
               >
-                <option value="all">All Packing Types</option>
-                {PACKING_TYPE_SUGGESTIONS.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger className="w-full sm:w-48 h-9 bg-slate-50">
+                  <SelectValue placeholder="All Packing Types" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Packing Types</SelectItem>
+                  {PACKING_TYPE_SUGGESTIONS.map((t) => (
+                    <SelectItem key={t} value={t}>
+                      {t}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             <button
@@ -895,71 +929,79 @@ export const ProductSettingsPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Row 2: Unit Names (Pick from Units Tab or type) */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 bg-slate-50/70 p-4 rounded-2xl border border-slate-100">
-                  <div className="space-y-1">
-                    <label className="font-bold text-slate-700 text-[11px]">
+                {/* Row 2: Unit Names (Shadcn Select populated from Units Tab) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 bg-slate-50/70 p-4 rounded-2xl border border-slate-100">
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-slate-700 text-[11px] block">
                       Base Unit (ছোট একক)
                     </label>
-                    <input
-                      type="text"
-                      list="units-datalist"
-                      value={smallestUnit}
-                      onChange={(e) => setSmallestUnit(e.target.value)}
-                      placeholder="Tablet / Capsule / Bottle"
-                      className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
-                    />
+                    <Select value={smallestUnit} onValueChange={setSmallestUnit}>
+                      <SelectTrigger className="h-9.5 bg-white">
+                        <SelectValue placeholder="Select Base Unit" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {buildUnitOptions(smallestUnit).map((opt) => (
+                          <SelectItem key={`base-${opt.value}`} value={opt.value}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
 
-                  <div className="space-y-1">
-                    <label className="font-bold text-slate-700 text-[11px]">
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-slate-700 text-[11px] block">
                       Pata / Inner Unit (পাতা)
                     </label>
-                    <input
-                      type="text"
-                      list="units-datalist"
-                      value={subPackaging}
-                      onChange={(e) => setSubPackaging(e.target.value)}
-                      placeholder="Strip / Bottle / Vial"
-                      className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
-                    />
+                    <Select value={subPackaging} onValueChange={setSubPackaging}>
+                      <SelectTrigger className="h-9.5 bg-white">
+                        <SelectValue placeholder="Select Pata / Strip" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {buildUnitOptions(subPackaging).map((opt) => (
+                          <SelectItem key={`sub-${opt.value}`} value={opt.value}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
 
-                  <div className="space-y-1">
-                    <label className="font-bold text-slate-700 text-[11px]">
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-slate-700 text-[11px] block">
                       Box / Pack Unit (বক্স)
                     </label>
-                    <input
-                      type="text"
-                      list="units-datalist"
-                      value={mainPackaging}
-                      onChange={(e) => setMainPackaging(e.target.value)}
-                      placeholder="Box / Pack"
-                      className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
-                    />
+                    <Select value={mainPackaging} onValueChange={setMainPackaging}>
+                      <SelectTrigger className="h-9.5 bg-white">
+                        <SelectValue placeholder="Select Box / Pack" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {buildUnitOptions(mainPackaging).map((opt) => (
+                          <SelectItem key={`main-${opt.value}`} value={opt.value}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
 
-                  <div className="space-y-1">
-                    <label className="font-bold text-slate-700 text-[11px]">
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-slate-700 text-[11px] block">
                       Carton Unit (কার্টুন)
                     </label>
-                    <input
-                      type="text"
-                      list="units-datalist"
-                      value={cartonUnit}
-                      onChange={(e) => setCartonUnit(e.target.value)}
-                      placeholder="Carton"
-                      className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
-                    />
+                    <Select value={cartonUnit} onValueChange={setCartonUnit}>
+                      <SelectTrigger className="h-9.5 bg-white">
+                        <SelectValue placeholder="Select Carton Unit" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {buildUnitOptions(cartonUnit).map((opt) => (
+                          <SelectItem key={`ctn-${opt.value}`} value={opt.value}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
-
-                  <datalist id="units-datalist">
-                    {allActiveUnits.map((u) => (
-                      <option key={u.id} value={u.nameEn}>
-                        {u.nameBn ? `${u.nameEn} (${u.nameBn})` : u.nameEn}
-                      </option>
-                    ))}
-                  </datalist>
                 </div>
 
                 {/* Row 3: Quantity Hierarchy Multipliers */}

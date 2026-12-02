@@ -29,6 +29,13 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../../components/ui/select';
 
 export const SupplierDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -389,17 +396,18 @@ export const SupplierDetailsPage: React.FC = () => {
 
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700">Payment Method</label>
-                  <select
-                    value={payMethod}
-                    onChange={(e) => setPayMethod(e.target.value)}
-                    className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs bg-white"
-                  >
-                    <option value="Cash">Cash</option>
-                    <option value="Bank Transfer">Bank Transfer</option>
-                    <option value="bKash">bKash</option>
-                    <option value="Nagad">Nagad</option>
-                    <option value="Cheque">Cheque</option>
-                  </select>
+                  <Select value={payMethod} onValueChange={setPayMethod}>
+                    <SelectTrigger className="h-9.5 bg-white">
+                      <SelectValue placeholder="Select payment method" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Cash">Cash</SelectItem>
+                      <SelectItem value="Bank Transfer">Bank Transfer</SelectItem>
+                      <SelectItem value="bKash">bKash</SelectItem>
+                      <SelectItem value="Nagad">Nagad</SelectItem>
+                      <SelectItem value="Cheque">Cheque</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
 
                 <div className="space-y-1">

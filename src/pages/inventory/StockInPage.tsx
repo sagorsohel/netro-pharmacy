@@ -17,6 +17,13 @@ import {
   ArrowRight,
   Wallet,
 } from 'lucide-react';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../../components/ui/select';
 
 export const StockInPage: React.FC = () => {
   const navigate = useNavigate();
@@ -325,20 +332,21 @@ export const StockInPage: React.FC = () => {
 
               <div className="space-y-1">
                 <label className="font-bold text-slate-700">Drug Category</label>
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                >
-                  <option value="Tablet">Tablet (Oral)</option>
-                  <option value="Capsule">Capsule</option>
-                  <option value="Syrup">Syrup / Suspension</option>
-                  <option value="Eye Drops">Eye Drops (Ophthalmic)</option>
-                  <option value="Injection">Injection (IV/IM)</option>
-                  <option value="Ointment">Ointment / Cream</option>
-                  <option value="Inhaler">Inhaler / Resp</option>
-                  <option value="Sachet">Sachet / Powder</option>
-                </select>
+                <Select value={category} onValueChange={setCategory}>
+                  <SelectTrigger className="h-9.5 bg-white">
+                    <SelectValue placeholder="Select category" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Tablet">Tablet (Oral)</SelectItem>
+                    <SelectItem value="Capsule">Capsule</SelectItem>
+                    <SelectItem value="Syrup">Syrup / Suspension</SelectItem>
+                    <SelectItem value="Eye Drops">Eye Drops (Ophthalmic)</SelectItem>
+                    <SelectItem value="Injection">Injection (IV/IM)</SelectItem>
+                    <SelectItem value="Ointment">Ointment / Cream</SelectItem>
+                    <SelectItem value="Inhaler">Inhaler / Resp</SelectItem>
+                    <SelectItem value="Sachet">Sachet / Powder</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
 
               <div className="space-y-1">
@@ -352,26 +360,32 @@ export const StockInPage: React.FC = () => {
                   </Link>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <select
-                    value={matchedRegisteredSupplier?.id || ''}
-                    onChange={(e) => {
-                      const selected = suppliers.find((s) => s.id === e.target.value);
+                  <Select
+                    value={matchedRegisteredSupplier?.id || '__manual__'}
+                    onValueChange={(val) => {
+                      if (val === '__manual__') {
+                        setSupplierId('');
+                        return;
+                      }
+                      const selected = suppliers.find((s) => s.id === val);
                       if (selected) {
                         setSupplierId(selected.id);
                         setSupplier(selected.companyName);
-                      } else {
-                        setSupplierId('');
                       }
                     }}
-                    className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs bg-white font-semibold focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   >
-                    <option value="">-- Select Registered Supplier --</option>
-                    {suppliers.map((sup) => (
-                      <option key={sup.id} value={sup.id}>
-                        {sup.companyName} {sup.contactPerson ? `(${sup.contactPerson})` : ''}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger className="h-9.5 bg-white">
+                      <SelectValue placeholder="Select Registered Supplier" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__manual__">-- Custom / Manual Entry --</SelectItem>
+                      {suppliers.map((sup) => (
+                        <SelectItem key={sup.id} value={sup.id}>
+                          {sup.companyName} {sup.contactPerson ? `(${sup.contactPerson})` : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   <input
                     type="text"
                     value={supplier}
@@ -829,17 +843,18 @@ export const StockInPage: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="space-y-1">
                 <label className="font-bold text-slate-700">Payment Method</label>
-                <select
-                  value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value)}
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs bg-white"
-                >
-                  <option value="Cash">Cash</option>
-                  <option value="Bank Transfer">Bank Transfer</option>
-                  <option value="bKash">bKash</option>
-                  <option value="Nagad">Nagad</option>
-                  <option value="Cheque">Cheque</option>
-                </select>
+                <Select value={paymentMethod} onValueChange={setPaymentMethod}>
+                  <SelectTrigger className="h-9.5 bg-white">
+                    <SelectValue placeholder="Select payment method" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Cash">Cash</SelectItem>
+                    <SelectItem value="Bank Transfer">Bank Transfer</SelectItem>
+                    <SelectItem value="bKash">bKash</SelectItem>
+                    <SelectItem value="Nagad">Nagad</SelectItem>
+                    <SelectItem value="Cheque">Cheque</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
 
               <div className="space-y-1 sm:col-span-2">
