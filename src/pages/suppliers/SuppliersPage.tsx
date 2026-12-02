@@ -19,6 +19,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Building2,
+  History,
 } from 'lucide-react';
 
 export const SuppliersPage: React.FC = () => {
@@ -189,6 +190,7 @@ export const SuppliersPage: React.FC = () => {
                   <th className="py-3 px-4">Contact Person (ASM / Representative)</th>
                   <th className="py-3 px-4">Phone Number</th>
                   <th className="py-3 px-4">Depot Address</th>
+                  <th className="py-3 px-4 text-right">Purchase / Due</th>
                   <th className="py-3 px-4 text-center">Status</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
@@ -197,15 +199,17 @@ export const SuppliersPage: React.FC = () => {
                 {suppliers.map((sup) => (
                   <tr key={sup.id} className="hover:bg-slate-50/60 transition-colors">
                     <td className="py-3.5 px-4">
-                      <div className="flex items-center gap-3">
+                      <Link to={`/suppliers/${sup.id}`} className="flex items-center gap-3 group">
                         <div className="h-9 w-9 rounded-2xl bg-emerald-500/10 text-emerald-700 font-bold flex items-center justify-center text-xs ring-1 ring-emerald-500/20 shrink-0">
                           {sup.companyName.charAt(0).toUpperCase()}
                         </div>
                         <div>
-                          <div className="font-bold text-dark text-xs">{sup.companyName}</div>
+                          <div className="font-bold text-dark text-xs group-hover:text-emerald-700 transition-colors">
+                            {sup.companyName}
+                          </div>
                           <div className="text-[10px] text-slate-400 font-mono">ID: {sup.id}</div>
                         </div>
-                      </div>
+                      </Link>
                     </td>
 
                     <td className="py-3.5 px-4">
@@ -237,6 +241,21 @@ export const SuppliersPage: React.FC = () => {
                       )}
                     </td>
 
+                    <td className="py-3.5 px-4 text-right font-mono">
+                      <div className="font-bold text-dark">
+                        ৳{Number(sup.totalBilled || 0).toLocaleString()}
+                      </div>
+                      <div
+                        className={`text-[10px] font-bold ${
+                          Number(sup.totalDue || 0) > 0 ? 'text-rose-600' : 'text-emerald-700'
+                        }`}
+                      >
+                        {Number(sup.totalDue || 0) > 0
+                          ? `Due: ৳${Number(sup.totalDue || 0).toLocaleString()}`
+                          : 'Paid / No Due'}
+                      </div>
+                    </td>
+
                     <td className="py-3.5 px-4 text-center">
                       <button
                         type="button"
@@ -253,6 +272,14 @@ export const SuppliersPage: React.FC = () => {
 
                     <td className="py-3.5 px-4 text-right">
                       <div className="flex items-center justify-end gap-1.5">
+                        <Link
+                          to={`/suppliers/${sup.id}`}
+                          className="h-8 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-[11px] flex items-center gap-1.5 transition-colors cursor-pointer"
+                          title="View Supplier History, Vouchers & Payments"
+                        >
+                          <History className="h-3.5 w-3.5" />
+                          <span>History</span>
+                        </Link>
                         <Link
                           to={`/suppliers/edit/${sup.id}`}
                           className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 hover:text-emerald-700 transition-colors cursor-pointer"

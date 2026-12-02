@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useCreateMedicineMutation } from '../../store/api/medicineApi';
 import { useGetPackagingPresetsQuery } from '../../store/api/packagingPresetApi';
 import { useGetSuppliersQuery } from '../../store/api/supplierApi';
@@ -15,10 +15,14 @@ import {
   Settings as SettingsIcon,
   Calculator,
   ArrowRight,
+  Wallet,
 } from 'lucide-react';
 
 export const StockInPage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const initialSupplierId = searchParams.get('supplierId') || '';
+
   const { pharmacy } = useAppSelector((state) => state.auth);
   const pharmacyId = pharmacy?.id || 1001;
 
@@ -36,24 +40,20 @@ export const StockInPage: React.FC = () => {
   const [name, setName] = useState('');
   const [generic, setGeneric] = useState('');
   const [category, setCategory] = useState('Tablet');
-  const [supplier, setSupplier] = useState('Square Pharmaceuticals PLC');
+  const [supplierId, setSupplierId] = useState(initialSupplierId);
+  const [supplier, setSupplier] = useState('');
 
   // The 4 Core Packaging Fields (As requested by user)
-  // 1. Packaging Type (Box / Bottle / Tube / Vial)
   const [mainPackaging, setMainPackaging] = useState('Box');
-  // 2. Inner Packaging (Strip / Sachet / Piece / Bottle / Tube)
   const [subPackaging, setSubPackaging] = useState('Strip');
-  // Smallest unit (Tablet / Capsule / ml / Drops / gm)
   const [smallestUnit, setSmallestUnit] = useState('Tablet');
-  // 3. Quantity Per Box (কয়টি Strip)
   const [quantityPerBox, setQuantityPerBox] = useState<number>(10);
-  // 4. Quantity Per Strip (কয়টি Tablet)
   const [quantityPerStrip, setQuantityPerStrip] = useState<number>(10);
 
   // Stock received
   const [cartonQty, setCartonQty] = useState<number>(10); // Number of Boxes received
 
-  // Pricing & Batch
+  // Selling Pricing & Batch
   const [unitSellingPrice, setUnitSellingPrice] = useState<string>('3.50');
   const [stripSellingPrice, setStripSellingPrice] = useState<string>('35.00');
   const [boxSellingPrice, setBoxSellingPrice] = useState<string>('350.00');
@@ -61,7 +61,25 @@ export const StockInPage: React.FC = () => {
   const [expiryDate, setExpiryDate] = useState('2027-12-31');
   const [minThresholdPieces, setMinThresholdPieces] = useState<number>(100);
 
+  // Supplier Purchase & Payment Calculation State
+  const [purchaseDate, setPurchaseDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [purchasePricePerBox, setPurchasePricePerBox] = useState<string>('0');
+  const [totalPurchaseAmount, setTotalPurchaseAmount] = useState<string>('0');
+  const [paidAmount, setPaidAmount] = useState<string>('0');
+  const [paymentMethod, setPaymentMethod] = useState<string>('Cash');
+  const [purchaseNotes, setPurchaseNotes] = useState<string>('');
+
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+
+  // Sync supplier name when supplierId or suppliers list loads
+  useEffect(() => {
+    if (suppliers.length > 0 && supplierId) {
+      const matched = suppliers.find((s) => s.id === supplierId);
+      if (matched) {
+        setSupplier(matched.companyName);
+      }
+    }
+  }, [suppliers, supplierId]);
 
   // Auto-apply default preset on initial load if available
   useEffect(() => {
@@ -80,6 +98,40 @@ export const StockInPage: React.FC = () => {
   // Dynamic calculations
   const totalPerBox = quantityPerBox * quantityPerStrip;
   const totalPieces = cartonQty * totalPerBox;
+
+  const totalBillNum = Math.max(0, parseFloat(totalPurchaseAmount || '0') || 0);
+  const paidNum = Math.min(totalBillNum, Math.max(0, parseFloat(paidAmount || '0') || 0));
+  const dueNum = Math.max(0, Number((totalBillNum - paidNum).toFixed(2)));
+
+  const matchedRegisteredSupplier = suppliers.find(
+    (s) => s.id === supplierId || s.companyName.toLowerCase() === supplier.trim().toLowerCase()
+  );
+
+  const handleBoxCostChange = (val: string) => {
+    setPurchasePricePerBox(val);
+    const num = parseFloat(val);
+    if (!isNaN(num) && num >= 0) {
+      setTotalPurchaseAmount((num * cartonQty).toFixed(2));
+    } else if (val === '') {
+      setTotalPurchaseAmount('0');
+    }
+  };
+
+  const handleTotalPurchaseChange = (val: string) => {
+    setTotalPurchaseAmount(val);
+    const num = parseFloat(val);
+    if (!isNaN(num) && num >= 0 && cartonQty > 0) {
+      setPurchasePricePerBox((num / cartonQty).toFixed(2));
+    }
+  };
+
+  const handleBoxQtyChange = (newBoxQty: number) => {
+    setCartonQty(newBoxQty);
+    const boxCost = parseFloat(purchasePricePerBox);
+    if (!isNaN(boxCost) && boxCost > 0) {
+      setTotalPurchaseAmount((boxCost * newBoxQty).toFixed(2));
+    }
+  };
 
   const applyPreset = (preset: typeof presets[0]) => {
     setMainPackaging(preset.mainPackaging);
@@ -129,10 +181,12 @@ export const StockInPage: React.FC = () => {
 
     try {
       await createMedicine({
+        pharmacyId,
         name: name.trim(),
         generic: generic.trim(),
         category,
-        supplier: supplier.trim(),
+        supplierId: matchedRegisteredSupplier?.id || undefined,
+        supplier: matchedRegisteredSupplier?.companyName || supplier.trim(),
         // 4 Core Packaging Fields
         mainPackaging,
         subPackaging,
@@ -151,9 +205,16 @@ export const StockInPage: React.FC = () => {
         batchNo: batchNo.trim(),
         expiryDate,
         minThresholdPieces,
+        // Supplier purchase ledger calculation
+        purchasePricePerBox,
+        totalPurchaseAmount: totalBillNum,
+        paidAmount: paidNum,
+        paymentMethod,
+        purchaseDate,
+        purchaseNotes: purchaseNotes.trim() || undefined,
       }).unwrap();
 
-      navigate('/inventory');
+      navigate(initialSupplierId ? `/suppliers/${initialSupplierId}` : '/inventory');
     } catch (err: any) {
       setErrorBanner(err?.data?.message || 'Failed to record medicine in inventory.');
     }
@@ -257,7 +318,7 @@ export const StockInPage: React.FC = () => {
 
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <label className="font-bold text-slate-700">Manufacturer / Supplier</label>
+                  <label className="font-bold text-slate-700">Manufacturer / Supplier Depot</label>
                   <Link
                     to="/suppliers/new?returnTo=/inventory/stock-in"
                     className="text-[10px] font-bold text-emerald-700 hover:underline"
@@ -265,39 +326,41 @@ export const StockInPage: React.FC = () => {
                     + Register New Supplier
                   </Link>
                 </div>
-                <input
-                  type="text"
-                  list="registered-suppliers-list"
-                  value={supplier}
-                  onChange={(e) => setSupplier(e.target.value)}
-                  placeholder="Select registered depot or type company name..."
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                />
-                <datalist id="registered-suppliers-list">
-                  {suppliers.map((sup) => (
-                    <option key={sup.id} value={sup.companyName}>
-                      {sup.contactPerson ? `${sup.companyName} (${sup.contactPerson} - ${sup.phone})` : sup.phone}
-                    </option>
-                  ))}
-                </datalist>
-                {suppliers.length > 0 && (
-                  <div className="flex flex-wrap gap-1 pt-1">
-                    {suppliers.slice(0, 5).map((sup) => (
-                      <button
-                        key={sup.id}
-                        type="button"
-                        onClick={() => setSupplier(sup.companyName)}
-                        className={`text-[10px] px-2 py-0.5 rounded-lg border cursor-pointer font-medium transition-colors ${
-                          supplier === sup.companyName
-                            ? 'bg-emerald-600 text-white border-emerald-600'
-                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700'
-                        }`}
-                      >
-                        {sup.companyName}
-                      </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select
+                    value={matchedRegisteredSupplier?.id || ''}
+                    onChange={(e) => {
+                      const selected = suppliers.find((s) => s.id === e.target.value);
+                      if (selected) {
+                        setSupplierId(selected.id);
+                        setSupplier(selected.companyName);
+                      } else {
+                        setSupplierId('');
+                      }
+                    }}
+                    className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs bg-white font-semibold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  >
+                    <option value="">-- Select Registered Supplier --</option>
+                    {suppliers.map((sup) => (
+                      <option key={sup.id} value={sup.id}>
+                        {sup.companyName} {sup.contactPerson ? `(${sup.contactPerson})` : ''}
+                      </option>
                     ))}
-                  </div>
-                )}
+                  </select>
+                  <input
+                    type="text"
+                    value={supplier}
+                    onChange={(e) => {
+                      setSupplier(e.target.value);
+                      const exact = suppliers.find(
+                        (s) => s.companyName.toLowerCase() === e.target.value.trim().toLowerCase()
+                      );
+                      setSupplierId(exact ? exact.id : '');
+                    }}
+                    placeholder="Or type supplier name..."
+                    className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -463,7 +526,7 @@ export const StockInPage: React.FC = () => {
                   type="number"
                   min="0"
                   value={cartonQty}
-                  onChange={(e) => setCartonQty(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                  onChange={(e) => handleBoxQtyChange(Math.max(0, parseInt(e.target.value, 10) || 0))}
                   className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
               </div>
@@ -606,6 +669,157 @@ export const StockInPage: React.FC = () => {
                   onChange={(e) => setMinThresholdPieces(parseInt(e.target.value, 10) || 0)}
                   className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono"
                 />
+              </div>
+            </div>
+          </div>
+
+          {/* Section 4: Supplier Purchase Billing & Auto Due Calculation */}
+          <div className="space-y-4 pt-2">
+            <div className="border-b border-slate-100 pb-2 flex items-center justify-between">
+              <h3 className="text-xs font-bold text-dark uppercase tracking-wider flex items-center gap-2">
+                <Wallet className="h-4 w-4 text-emerald-600" />
+                <span>4. Supplier Purchase Billing & Payment (সাপ্লায়ার ক্রয় ও বকেয়া হিসাব)</span>
+              </h3>
+              {matchedRegisteredSupplier ? (
+                <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full">
+                  Linked: {matchedRegisteredSupplier.companyName}
+                </span>
+              ) : (
+                <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
+                  Select a registered supplier above to save voucher history
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="space-y-1">
+                <label className="font-bold text-slate-700">Supply / Purchase Date</label>
+                <input
+                  type="date"
+                  value={purchaseDate}
+                  onChange={(e) => setPurchaseDate(e.target.value)}
+                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-semibold"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-bold text-slate-700">
+                  Purchase Cost (৳ / {mainPackaging})
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={purchasePricePerBox}
+                  onChange={(e) => handleBoxCostChange(e.target.value)}
+                  placeholder="e.g. 280.00"
+                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                />
+                <span className="text-[10px] text-slate-400">
+                  {cartonQty} {mainPackaging}s × ৳{purchasePricePerBox || 0}
+                </span>
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-bold text-slate-700">Total Purchase Bill (৳)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={totalPurchaseAmount}
+                  onChange={(e) => handleTotalPurchaseChange(e.target.value)}
+                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold text-dark focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                />
+                <span className="text-[10px] text-slate-400">সাপ্লায়ারের মোট বিল</span>
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-bold text-slate-700">Paid Amount Today (৳)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={paidAmount}
+                  onChange={(e) => setPaidAmount(e.target.value)}
+                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold text-emerald-700 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                />
+                <div className="flex gap-1 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setPaidAmount(totalBillNum.toFixed(2))}
+                    className="text-[10px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold cursor-pointer"
+                  >
+                    Full Paid
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaidAmount((totalBillNum / 2).toFixed(2))}
+                    className="text-[10px] px-2 py-0.5 rounded bg-slate-50 text-slate-600 border border-slate-200 font-bold cursor-pointer"
+                  >
+                    50%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaidAmount('0')}
+                    className="text-[10px] px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-bold cursor-pointer"
+                  >
+                    Due (0)
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="space-y-1">
+                <label className="font-bold text-slate-700">Payment Method</label>
+                <select
+                  value={paymentMethod}
+                  onChange={(e) => setPaymentMethod(e.target.value)}
+                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs bg-white"
+                >
+                  <option value="Cash">Cash</option>
+                  <option value="Bank Transfer">Bank Transfer</option>
+                  <option value="bKash">bKash</option>
+                  <option value="Nagad">Nagad</option>
+                  <option value="Cheque">Cheque</option>
+                </select>
+              </div>
+
+              <div className="space-y-1 sm:col-span-2">
+                <label className="font-bold text-slate-700">Voucher / Invoice Note (Optional)</label>
+                <input
+                  type="text"
+                  value={purchaseNotes}
+                  onChange={(e) => setPurchaseNotes(e.target.value)}
+                  placeholder="e.g. Received from ASM with challan #452"
+                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+            </div>
+
+            {/* Auto-Calculated Supplier Ledger Bar */}
+            <div className="p-4 rounded-2xl bg-slate-900 text-white grid grid-cols-3 gap-4 text-center">
+              <div>
+                <span className="text-[10px] text-slate-400 font-bold uppercase block">Total Bill</span>
+                <span className="text-base font-black font-mono mt-0.5 block">
+                  ৳{totalBillNum.toFixed(2)}
+                </span>
+              </div>
+              <div className="border-x border-slate-700">
+                <span className="text-[10px] text-emerald-400 font-bold uppercase block">Paid Now</span>
+                <span className="text-base font-black font-mono text-emerald-400 mt-0.5 block">
+                  ৳{paidNum.toFixed(2)}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] text-rose-400 font-bold uppercase block">Auto Due (বকেয়া)</span>
+                <span
+                  className={`text-base font-black font-mono mt-0.5 block ${
+                    dueNum > 0 ? 'text-rose-400' : 'text-emerald-400'
+                  }`}
+                >
+                  ৳{dueNum.toFixed(2)}
+                </span>
               </div>
             </div>
           </div>

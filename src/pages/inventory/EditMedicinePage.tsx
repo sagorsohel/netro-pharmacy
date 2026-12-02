@@ -129,6 +129,7 @@ export const EditMedicinePage: React.FC = () => {
       await updateMedicine({
         id,
         data: {
+          pharmacyId,
           name: name.trim(),
           generic: generic.trim(),
           category,

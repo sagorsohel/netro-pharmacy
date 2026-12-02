@@ -20,12 +20,15 @@ export interface Medicine {
   batchNo: string;
   expiryDate: string;
   minThresholdPieces: number;
+  supplierId?: string;
   supplier: string;
+  purchasePricePerBox?: string | number;
   branch: string;
   createdAt?: string;
 }
 
 export interface CreateMedicinePayload {
+  pharmacyId?: number;
   name: string;
   generic: string;
   category: string;
@@ -44,7 +47,16 @@ export interface CreateMedicinePayload {
   batchNo?: string;
   expiryDate?: string;
   minThresholdPieces?: number;
+  supplierId?: string;
   supplier?: string;
+  purchasePricePerBox?: string | number;
+  totalPurchaseAmount?: string | number;
+  paidAmount?: string | number;
+  paymentMethod?: string;
+  purchaseDate?: string;
+  purchaseNotes?: string;
+  recordPurchase?: boolean;
+  restockBoxes?: number;
   branch?: string;
 }
 
@@ -83,7 +95,7 @@ export const medicineApi = baseApi.injectEndpoints({
         method: 'POST',
         body,
       }),
-      invalidatesTags: ['Medicines'],
+      invalidatesTags: ['Medicines', 'Suppliers'],
     }),
 
     updateMedicine: builder.mutation<{ success: boolean; message: string; data: Medicine }, { id: string; data: Partial<CreateMedicinePayload> }>({
@@ -92,7 +104,7 @@ export const medicineApi = baseApi.injectEndpoints({
         method: 'PUT',
         body: data,
       }),
-      invalidatesTags: (_res, _err, { id }) => ['Medicines', { type: 'Medicines', id }],
+      invalidatesTags: (_res, _err, { id }) => ['Medicines', 'Suppliers', { type: 'Medicines', id }],
     }),
 
     deleteMedicine: builder.mutation<{ success: boolean; message: string }, string>({

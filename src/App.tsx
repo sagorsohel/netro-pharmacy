@@ -20,6 +20,7 @@ import { EditStaffPage } from './pages/staff/EditStaffPage';
 import { SuppliersPage } from './pages/suppliers/SuppliersPage';
 import { AddSupplierPage } from './pages/suppliers/AddSupplierPage';
 import { EditSupplierPage } from './pages/suppliers/EditSupplierPage';
+import { SupplierDetailsPage } from './pages/suppliers/SupplierDetailsPage';
 import { SettingsPage } from './pages/settings/SettingsPage';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -58,6 +59,7 @@ export const App: React.FC = () => {
           <Route path="/suppliers" element={<SuppliersPage />} />
           <Route path="/suppliers/new" element={<AddSupplierPage />} />
           <Route path="/suppliers/edit/:id" element={<EditSupplierPage />} />
+          <Route path="/suppliers/:id" element={<SupplierDetailsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
 
