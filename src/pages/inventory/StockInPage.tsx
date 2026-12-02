@@ -1,35 +1,112 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useCreateMedicineMutation } from '../../store/api/medicineApi';
-import { useGetPackagingPresetsQuery } from '../../store/api/packagingPresetApi';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Barcode,
+  Boxes,
+  Check,
+  ClipboardList,
+  Loader2,
+  Pill,
+  Plus,
+  RefreshCw,
+  Save,
+  ScanLine,
+  Settings as SettingsIcon,
+  Tag,
+  Truck,
+  Utensils,
+  Paperclip,
+} from 'lucide-react';
+import { useCreateMedicineMutation, useGetNextSkuQuery } from '../../store/api/medicineApi';
+import { useGetPackagingPresetsQuery, type PackagingPreset } from '../../store/api/packagingPresetApi';
 import { useGetSuppliersQuery } from '../../store/api/supplierApi';
 import {
   useGetCategoriesQuery,
+  useGetDosageRulesQuery,
   useGetGenericsQuery,
   useGetRacksQuery,
 } from '../../store/api/productCatalogApi';
 import { useAppSelector } from '../../store/hooks';
-import {
-  ArrowLeft,
-  Pill,
-  Boxes,
-  PlusCircle,
-  DollarSign,
-  AlertCircle,
-  Sparkles,
-  Settings as SettingsIcon,
-  Calculator,
-  ArrowRight,
-  Wallet,
-} from 'lucide-react';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '../../components/ui/select';
+import { ean13Svg, isValidEan13 } from '../../lib/ean13';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
+import { MedicineMediaFields } from '../../components/inventory/MedicineMediaFields';
+import type { UploadedFile } from '../../store/api/uploadApi';
 
+// local (Dhaka) date, not UTC — otherwise after midnight it shows yesterday
+const localYmd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const today = () => localYmd(new Date());
+const tk = (n: number) => `৳${(Number.isFinite(n) ? n : 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const num = (v: string) => {
+  const n = parseFloat(v);
+  return Number.isFinite(n) ? n : 0;
+};
+const inYears = (y: number) => {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() + y);
+  return localYmd(d);
+};
+
+// ---------- small UI pieces ----------
+const inputCls =
+  'w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-[13px] text-dark placeholder:text-slate-300 focus:border-primary focus:ring-2 focus:ring-primary/15 focus:outline-hidden transition disabled:bg-slate-50';
+
+const triggerCls = 'h-10 text-[13px] font-medium';
+const NONE = '__none__';
+const CUSTOM = '__custom__';
+
+const Field: React.FC<{ label: string; required?: boolean; hint?: React.ReactNode; className?: string; children: React.ReactNode }> = ({
+  label,
+  required,
+  hint,
+  className,
+  children,
+}) => (
+  <label className={`block space-y-1.5 ${className || ''}`}>
+    <span className="text-[11px] font-semibold text-slate-600">
+      {label} {required && <span className="text-rose-500">*</span>}
+    </span>
+    {children}
+    {hint && <span className="block text-[10.5px] text-slate-400">{hint}</span>}
+  </label>
+);
+
+const Card: React.FC<{
+  n: number;
+  icon: React.ElementType;
+  title: string;
+  subtitle?: string;
+  right?: React.ReactNode;
+  children: React.ReactNode;
+}> = ({ n, icon: Icon, title, subtitle, right, children }) => (
+  <section className="bg-white rounded-3xl border border-slate-100 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+    <header className="flex items-center justify-between gap-3 px-5 sm:px-6 pt-5 pb-4">
+      <div className="flex items-center gap-3">
+        <span className="h-9 w-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+          <Icon className="h-4.5 w-4.5" />
+        </span>
+        <div>
+          <h2 className="text-sm font-black text-dark">
+            <span className="text-primary mr-1">{n}.</span>
+            {title}
+          </h2>
+          {subtitle && <p className="text-[11px] text-slate-400">{subtitle}</p>}
+        </div>
+      </div>
+      {right}
+    </header>
+    <div className="px-5 sm:px-6 pb-6">{children}</div>
+  </section>
+);
+
+const SettingsLink: React.FC<{ tab: string; label: string }> = ({ tab, label }) => (
+  <Link to={`/product-settings?tab=${tab}`} className="text-[11px] font-semibold text-primary hover:underline whitespace-nowrap">
+    {label}
+  </Link>
+);
+
+// ---------- page ----------
 export const StockInPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -38,974 +115,761 @@ export const StockInPage: React.FC = () => {
   const { pharmacy } = useAppSelector((state) => state.auth);
   const pharmacyId = pharmacy?.id || 1001;
 
-  // Packing Systems from Product Settings
-  const { data: presetsResponse } = useGetPackagingPresetsQuery({ pharmacyId, limit: 50 });
-  const presets = presetsResponse?.data || [];
-
-  // Registered Supplier Depots
-  const { data: suppliersResponse } = useGetSuppliersQuery({ pharmacyId, isActive: true });
-  const suppliers = suppliersResponse?.data || [];
-
-  // Dynamic Categories, Generics & Rack Locations from Product Settings
+  // Everything below comes from Product Settings / Suppliers
+  const { data: presetsRes } = useGetPackagingPresetsQuery({ pharmacyId, limit: 50 });
+  const { data: suppliersRes } = useGetSuppliersQuery({ pharmacyId, isActive: true });
   const { data: categoriesRes } = useGetCategoriesQuery({ pharmacyId, isActive: true, limit: 100 });
-  const { data: genericsRes } = useGetGenericsQuery({ pharmacyId, isActive: true, limit: 200 });
+  const { data: genericsRes } = useGetGenericsQuery({ pharmacyId, isActive: true, limit: 300 });
   const { data: racksRes } = useGetRacksQuery({ pharmacyId, isActive: true, limit: 100 });
+  const { data: dosageRes } = useGetDosageRulesQuery({ pharmacyId, isActive: true, limit: 100 });
+  const { data: nextSkuRes, refetch: refetchSku, isFetching: skuLoading } = useGetNextSkuQuery();
+  const presets = presetsRes?.data || [];
+  const suppliers = suppliersRes?.data || [];
   const categories = categoriesRes?.data || [];
-  const genericsList = genericsRes?.data || [];
-  const racksList = racksRes?.data || [];
+  const generics = genericsRes?.data || [];
+  const racks = racksRes?.data || [];
+  const dosageRules = dosageRes?.data || [];
 
-  const [createMedicine, { isLoading }] = useCreateMedicineMutation();
+  const [createMedicine, { isLoading: saving }] = useCreateMedicineMutation();
 
-  // Drug Basics
+  // 1. Medicine
   const [name, setName] = useState('');
   const [generic, setGeneric] = useState('');
-  const [category, setCategory] = useState('Tablet');
+  const [category, setCategory] = useState('');
   const [rackLocation, setRackLocation] = useState('');
-  const [supplierId, setSupplierId] = useState(initialSupplierId);
-  const [supplier, setSupplier] = useState('');
+  const [skuMode, setSkuMode] = useState<'auto' | 'scan'>('auto');
+  const [scannedSku, setScannedSku] = useState('');
 
-  // Packing System & Carton -> Box -> Pata -> Base Unit State
-  const [packingSystemId, setPackingSystemId] = useState<string>('');
-  const [packingType, setPackingType] = useState<string>('Tablet');
-  const [cartonUnit, setCartonUnit] = useState<string>('Carton');
+  // 2. Packaging & quantity
+  const [presetId, setPresetId] = useState('');
+  const [cartonUnit, setCartonUnit] = useState('Carton');
   const [mainPackaging, setMainPackaging] = useState('Box');
   const [subPackaging, setSubPackaging] = useState('Strip');
   const [smallestUnit, setSmallestUnit] = useState('Tablet');
-  const [boxesPerCarton, setBoxesPerCarton] = useState<number>(10);
-  const [quantityPerBox, setQuantityPerBox] = useState<number>(10);
-  const [quantityPerStrip, setQuantityPerStrip] = useState<number>(10);
+  const [boxesPerCarton, setBoxesPerCarton] = useState(1);
+  const [perBox, setPerBox] = useState(10); // strips per box
+  const [perStrip, setPerStrip] = useState(10); // tablets per strip
+  const [cartons, setCartons] = useState(0);
+  const [looseBoxes, setLooseBoxes] = useState(1);
 
-  // Stock received (Cartons + Extra Boxes)
-  const [cartonsCount, setCartonsCount] = useState<number>(1);
-  const [extraBoxes, setExtraBoxes] = useState<number>(0);
+  // 3. Prices
+  const [buyPerBox, setBuyPerBox] = useState('');
+  const [sellUnit, setSellUnit] = useState('');
+  const [sellStrip, setSellStrip] = useState('');
+  const [sellBox, setSellBox] = useState('');
+  const [batchNo, setBatchNo] = useState(`B-${Date.now().toString().slice(-6)}`);
+  const [expiryDate, setExpiryDate] = useState(inYears(2));
+  const [minAlert, setMinAlert] = useState(100);
+  const [maxDiscount, setMaxDiscount] = useState(''); // % — empty = no limit
 
-  // Selling Pricing & Batch
-  const [unitSellingPrice, setUnitSellingPrice] = useState<string>('3.50');
-  const [stripSellingPrice, setStripSellingPrice] = useState<string>('35.00');
-  const [boxSellingPrice, setBoxSellingPrice] = useState<string>('350.00');
-  const [batchNo, setBatchNo] = useState(`BATCH-${Date.now().toString().slice(-4)}`);
-  const [expiryDate, setExpiryDate] = useState('2027-12-31');
-  const [minThresholdPieces, setMinThresholdPieces] = useState<number>(100);
+  // 4. Dosage rule
+  const [dosageRuleId, setDosageRuleId] = useState('');
+  const [dosageNote, setDosageNote] = useState('');
 
-  // Supplier Purchase & Payment Calculation State
-  const [purchaseDate, setPurchaseDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [purchasePricePerBox, setPurchasePricePerBox] = useState<string>('0');
-  const [totalPurchaseAmount, setTotalPurchaseAmount] = useState<string>('0');
-  const [paidAmount, setPaidAmount] = useState<string>('0');
-  const [paymentMethod, setPaymentMethod] = useState<string>('Cash');
-  const [purchaseNotes, setPurchaseNotes] = useState<string>('');
+  // 5. Supplier & payment
+  const [supplierId, setSupplierId] = useState(initialSupplierId);
+  const [purchaseDate, setPurchaseDate] = useState(today());
+  const [totalBill, setTotalBill] = useState('');
+  const [totalTouched, setTotalTouched] = useState(false);
+  const [paid, setPaid] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('Cash');
+  const [purchaseNote, setPurchaseNote] = useState('');
 
-  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  // 6. Photo & documents (optional)
+  const [imageUrl, setImageUrl] = useState('');
+  const [documents, setDocuments] = useState<UploadedFile[]>([]);
+  const [filesUploading, setFilesUploading] = useState(false);
 
-  // Sync supplier name when supplierId or suppliers list loads
+  const [error, setError] = useState<string | null>(null);
+
+  // ---------- derived ----------
+  const totalBoxes = cartons * boxesPerCarton + looseBoxes;
+  const unitsPerBox = perBox * perStrip;
+  const totalUnits = totalBoxes * unitsPerBox;
+  const hasStripLevel = perStrip > 1; // e.g. syrup bottles have no strip level
+
+  const buyBox = num(buyPerBox);
+  const buyUnit = unitsPerBox > 0 ? buyBox / unitsPerBox : 0;
+  const sellBoxNum = num(sellBox);
+  const marginBox = sellBoxNum - buyBox;
+  const marginPct = buyBox > 0 ? (marginBox / buyBox) * 100 : 0;
+  const maxDiscNum = maxDiscount === '' ? null : num(maxDiscount);
+  const lowestBoxPrice = maxDiscNum === null ? null : sellBoxNum * (1 - maxDiscNum / 100);
+  const discountBelowCost = lowestBoxPrice !== null && buyBox > 0 && sellBoxNum > 0 && lowestBoxPrice < buyBox;
+
+  const autoTotal = Number((totalBoxes * buyBox).toFixed(2));
+  const bill = totalTouched ? num(totalBill) : autoTotal;
+  const paidNum = Math.min(bill, Math.max(0, num(paid)));
+  const due = Math.max(0, Number((bill - paidNum).toFixed(2)));
+
+  const selectedSupplier = suppliers.find((s) => s.id === supplierId);
+  const selectedRule = dosageRules.find((r) => r.id === dosageRuleId);
+  const autoSku = nextSkuRes?.data?.sku || '';
+  const skuForPreview = skuMode === 'auto' ? autoSku : scannedSku.trim();
+  const scannedValid = isValidEan13(scannedSku.trim());
+
+  const barcodeSvg = useMemo(() => {
+    try {
+      return skuForPreview && isValidEan13(skuForPreview) ? ean13Svg(skuForPreview, { moduleWidth: 1.6, height: 46 }) : '';
+    } catch {
+      return '';
+    }
+  }, [skuForPreview]);
+
+  // ---------- packaging presets (from Product Settings) ----------
+  const applyPreset = (p: PackagingPreset) => {
+    setPresetId(p.id);
+    setCartonUnit(p.cartonUnit || 'Carton');
+    setMainPackaging(p.mainPackaging || 'Box');
+    setSubPackaging(p.subPackaging || 'Strip');
+    setSmallestUnit(p.smallestUnit || 'Tablet');
+    setBoxesPerCarton(Math.max(1, Number(p.boxesPerCarton) || 1));
+    setPerBox(Math.max(1, Number(p.quantityPerBox) || 1));
+    setPerStrip(Math.max(1, Number(p.quantityPerStrip) || 1));
+  };
+
+  // default preset once settings load
   useEffect(() => {
-    if (suppliers.length > 0 && supplierId) {
-      const matched = suppliers.find((s) => s.id === supplierId);
-      if (matched) {
-        setSupplier(matched.companyName);
-      }
-    }
-  }, [suppliers, supplierId]);
+    if (!presetId && presets.length) applyPreset(presets.find((p) => p.isDefault) || presets[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [presets.length]);
 
-  // Auto-apply default packing system on initial load if available
+  // default category once settings load
   useEffect(() => {
-    if (presets.length > 0 && !packingSystemId) {
-      const def = presets.find((p) => p.isDefault) || presets[0];
-      if (def) {
-        applyPreset(def);
-      }
-    }
-  }, [presetsResponse]);
+    if (!category && categories.length) setCategory(categories[0].name);
+  }, [categories, category]);
 
-  // Dynamic hierarchy calculations
-  const effectiveBoxes = cartonsCount * boxesPerCarton + extraBoxes;
-  const totalStrips = effectiveBoxes * quantityPerBox;
-  const totalPerBox = quantityPerBox * quantityPerStrip;
-  const totalPerCarton = boxesPerCarton * totalPerBox;
-  const totalPieces = effectiveBoxes * totalPerBox;
-
-  const totalBillNum = Math.max(0, parseFloat(totalPurchaseAmount || '0') || 0);
-  const paidNum = Math.min(totalBillNum, Math.max(0, parseFloat(paidAmount || '0') || 0));
-  const dueNum = Math.max(0, Number((totalBillNum - paidNum).toFixed(2)));
-
-  const matchedRegisteredSupplier = suppliers.find(
-    (s) => s.id === supplierId || s.companyName.toLowerCase() === supplier.trim().toLowerCase()
-  );
-
-  const recalcPurchaseFromBoxCost = (boxCostVal: string, newBoxTotal: number) => {
-    const num = parseFloat(boxCostVal);
-    if (!isNaN(num) && num >= 0) {
-      setTotalPurchaseAmount((num * newBoxTotal).toFixed(2));
-    } else if (boxCostVal === '') {
-      setTotalPurchaseAmount('0');
-    }
+  // choosing a category picks the matching packing system (Tablet -> tablet preset, Syrup -> bottle ...)
+  const chooseCategory = (c: string) => {
+    setCategory(c);
+    const match = presets.find((p) => (p.packingType || '').toLowerCase() === c.toLowerCase());
+    if (match) applyPreset(match);
   };
 
-  const handleBoxCostChange = (val: string) => {
-    setPurchasePricePerBox(val);
-    recalcPurchaseFromBoxCost(val, effectiveBoxes);
-  };
-
-  const handleTotalPurchaseChange = (val: string) => {
-    setTotalPurchaseAmount(val);
-    const num = parseFloat(val);
-    if (!isNaN(num) && num >= 0 && effectiveBoxes > 0) {
-      setPurchasePricePerBox((num / effectiveBoxes).toFixed(2));
+  // keep the three selling prices in step (unit -> strip -> box)
+  const fromUnit = (v: string) => {
+    setSellUnit(v);
+    const u = parseFloat(v);
+    if (Number.isFinite(u)) {
+      setSellStrip((u * perStrip).toFixed(2));
+      setSellBox((u * unitsPerBox).toFixed(2));
     }
   };
-
-  const handleCartonsOrBoxesChange = (nextCartons: number, nextExtraBoxes: number) => {
-    setCartonsCount(nextCartons);
-    setExtraBoxes(nextExtraBoxes);
-    const nextTotalBoxes = nextCartons * boxesPerCarton + nextExtraBoxes;
-    recalcPurchaseFromBoxCost(purchasePricePerBox, nextTotalBoxes);
-  };
-
-  const applyPreset = (preset: typeof presets[0]) => {
-    const bPerC = Math.max(1, Number(preset.boxesPerCarton) || 1);
-    const qBox = Math.max(1, Number(preset.quantityPerBox) || 10);
-    const qStrip = Math.max(1, Number(preset.quantityPerStrip) || 10);
-
-    setPackingSystemId(preset.id);
-    setPackingType(preset.packingType || 'Tablet');
-    if (preset.packingType) {
-      setCategory(preset.packingType);
-    }
-    setCartonUnit(preset.cartonUnit || 'Carton');
-    setMainPackaging(preset.mainPackaging || 'Box');
-    setSubPackaging(preset.subPackaging || 'Strip');
-    setSmallestUnit(preset.smallestUnit || 'Tablet');
-    setBoxesPerCarton(bPerC);
-    setQuantityPerBox(qBox);
-    setQuantityPerStrip(qStrip);
-
-    // Recalculate selling prices based on unit price
-    const unitPriceNum = parseFloat(unitSellingPrice) || 0;
-    if (unitPriceNum > 0) {
-      const stripP = unitPriceNum * qStrip;
-      setStripSellingPrice(stripP.toFixed(2));
-      setBoxSellingPrice((stripP * qBox).toFixed(2));
-    }
-
-    // Recalculate purchase total
-    const nextBoxes = cartonsCount * bPerC + extraBoxes;
-    recalcPurchaseFromBoxCost(purchasePricePerBox, nextBoxes);
-  };
-
-  const handleUnitPriceChange = (val: string) => {
-    setUnitSellingPrice(val);
-    const num = parseFloat(val);
-    if (!isNaN(num) && num > 0) {
-      const stripP = num * quantityPerStrip;
-      setStripSellingPrice(stripP.toFixed(2));
-      setBoxSellingPrice((stripP * quantityPerBox).toFixed(2));
+  const fromStrip = (v: string) => {
+    setSellStrip(v);
+    const s = parseFloat(v);
+    if (Number.isFinite(s) && perStrip > 0) {
+      setSellUnit((s / perStrip).toFixed(2));
+      setSellBox((s * perBox).toFixed(2));
     }
   };
-
-  const handleStripPriceChange = (val: string) => {
-    setStripSellingPrice(val);
-    const num = parseFloat(val);
-    if (!isNaN(num) && num > 0 && quantityPerStrip > 0) {
-      setUnitSellingPrice((num / quantityPerStrip).toFixed(2));
-      setBoxSellingPrice((num * quantityPerBox).toFixed(2));
+  const fromBox = (v: string) => {
+    setSellBox(v);
+    const b = parseFloat(v);
+    if (Number.isFinite(b) && unitsPerBox > 0) {
+      setSellUnit((b / unitsPerBox).toFixed(2));
+      setSellStrip((b / perBox).toFixed(2));
     }
   };
+  // when the pack size changes, re-derive strip/box price from the unit price
+  useEffect(() => {
+    if (sellUnit) fromUnit(sellUnit);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [perBox, perStrip]);
 
+  // ---------- submit ----------
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorBanner(null);
+    setError(null);
+    const fail = (m: string) => {
+      setError(m);
+      document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' });
+    };
 
-    if (!name.trim()) return setErrorBanner('Medicine brand name is required.');
-    if (!generic.trim()) return setErrorBanner('Generic composition is required.');
-    if (!unitSellingPrice) return setErrorBanner('Unit selling price is required.');
-    if (quantityPerBox <= 0 || quantityPerStrip <= 0) {
-      return setErrorBanner('Quantity Per Box and Quantity Per Strip must be greater than 0.');
-    }
+    if (filesUploading) return fail('Please wait — files are still uploading.');
+    if (!name.trim()) return fail('Medicine (brand) name is required.');
+    if (!generic.trim()) return fail('Generic name is required.');
+    if (!category) return fail('Choose a category.');
+    if (skuMode === 'scan' && !scannedValid) return fail('The scanned barcode must be a valid 13-digit EAN-13 code.');
+    if (totalBoxes <= 0) return fail(`Enter how many ${mainPackaging.toLowerCase()}es you bought.`);
+    if (num(sellUnit) <= 0) return fail('Enter the selling price.');
+    if (buyBox <= 0 && bill <= 0) return fail('Enter the buying price (কেনা দাম) — without it profit cannot be worked out.');
+    if (!supplierId) return fail('Choose the supplier you bought from (needed for the due ledger).');
+    if (num(paid) > bill + 0.001) return fail('Paid amount cannot be more than the total bill.');
+    if (maxDiscNum !== null && (maxDiscNum < 0 || maxDiscNum > 100)) return fail('Max discount must be between 0 and 100 %.');
 
     try {
-      await createMedicine({
+      const res = await createMedicine({
         pharmacyId,
         name: name.trim(),
         generic: generic.trim(),
         category,
-        supplierId: matchedRegisteredSupplier?.id || undefined,
-        supplier: matchedRegisteredSupplier?.companyName || supplier.trim(),
-        // 4 Core Packaging Fields
+        rackLocation: rackLocation || undefined,
+        sku: skuMode === 'scan' ? scannedSku.trim() : undefined, // empty = auto 13-digit code
+        // packaging
+        packingSystemId: presetId || undefined,
+        packingType: category,
         mainPackaging,
         subPackaging,
         smallestUnit,
         boxesPerCarton,
-        packingSystemId: packingSystemId || undefined,
-        packingType,
-        rackLocation: rackLocation.trim() || undefined,
-        quantityPerBox,
-        quantityPerStrip,
-        // Sync with legacy carton/packet fields for existing POS compatibility
-        cartonQty: effectiveBoxes,
-        packetPerCarton: quantityPerBox,
-        piecePerPacket: quantityPerStrip,
-        totalPieces,
-        // Pricing
-        unitSellingPrice,
-        stripSellingPrice,
-        boxSellingPrice,
+        quantityPerBox: perBox,
+        quantityPerStrip: perStrip,
+        cartonQty: totalBoxes,
+        packetPerCarton: perBox,
+        piecePerPacket: perStrip,
+        totalPieces: totalUnits,
+        // prices
+        // only the total bill typed? then price per box = bill ÷ boxes
+        purchasePricePerBox: (buyBox > 0 ? buyBox : totalBoxes > 0 ? bill / totalBoxes : 0).toFixed(2),
+        unitSellingPrice: num(sellUnit).toFixed(2),
+        stripSellingPrice: num(sellStrip).toFixed(2),
+        boxSellingPrice: sellBoxNum.toFixed(2),
         batchNo: batchNo.trim(),
         expiryDate,
-        minThresholdPieces,
-        // Supplier purchase ledger calculation
-        purchasePricePerBox,
-        totalPurchaseAmount: totalBillNum,
+        minThresholdPieces: minAlert,
+        maxDiscountPercent: maxDiscNum,
+        imageUrl: imageUrl || null,
+        documents,
+        // dosage rule
+        dosageRuleId: selectedRule?.id,
+        dosageRule: selectedRule?.name,
+        dosageInstruction: selectedRule?.instruction || undefined,
+        dosageNote: dosageNote.trim() || undefined,
+        // supplier ledger
+        supplierId,
+        supplier: selectedSupplier?.companyName,
+        totalPurchaseAmount: bill,
         paidAmount: paidNum,
         paymentMethod,
         purchaseDate,
-        purchaseNotes: purchaseNotes.trim() || undefined,
+        purchaseNotes: purchaseNote.trim() || undefined,
       }).unwrap();
-
-      navigate(initialSupplierId ? `/suppliers/${initialSupplierId}` : '/inventory');
+      navigate(`/inventory/${res.data.id}?added=1`);
     } catch (err: any) {
-      setErrorBanner(err?.data?.message || 'Failed to record medicine in inventory.');
+      refetchSku();
+      fail(err?.data?.message || 'Could not save the medicine.');
     }
   };
 
+  const unitLabel = smallestUnit || 'Unit';
+
   return (
-    <div className="max-w-4xl mx-auto space-y-6 select-none font-sans text-xs pb-12">
-      {/* Top Breadcrumb & Navigation */}
-      <div className="flex items-center justify-between">
-        <Link
-          to="/inventory"
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-dark transition-colors cursor-pointer"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          <span>Back to Medicine Stock</span>
-        </Link>
+    <form onSubmit={handleSubmit} className="max-w-6xl mx-auto space-y-5 pb-16 font-sans text-dark">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Link to="/inventory" className="h-10 w-10 rounded-2xl bg-white border border-slate-100 text-slate-500 hover:text-dark flex items-center justify-center shadow-xs">
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
+          <div>
+            <h1 className="text-xl font-black tracking-tight">Add Medicine</h1>
+            <p className="text-xs text-slate-500">নতুন ওষুধ যোগ করুন — dropdowns come from Product Settings.</p>
+          </div>
+        </div>
         <Link
           to="/product-settings"
-          className="text-[11px] font-bold px-3 py-1.5 rounded-full bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 transition-colors flex items-center gap-1.5"
+          className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-100 text-xs font-semibold text-slate-600 hover:text-primary shadow-xs"
         >
-          <SettingsIcon className="h-3.5 w-3.5 text-slate-500" />
-          <span>Product Settings (Units & Packing System)</span>
+          <SettingsIcon className="h-3.5 w-3.5" /> Product Settings
         </Link>
       </div>
 
-      {/* Main Card */}
-      <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-100 shadow-[0_4px_20px_rgba(0,0,0,0.02)] space-y-6">
-        <div>
-          <h1 className="text-xl font-black text-dark tracking-tight flex items-center gap-2">
-            <PlusCircle className="h-6 w-6 text-emerald-600" />
-            <span>Stock-In New Medicine (নতুন ওষুধ স্টক-ইন)</span>
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            ব্র্যান্ডের নাম, ৪-স্টেপ প্যাকেজিং অনুপাত (Packaging Type, Inner Packaging, Qty Per Box, Qty Per Strip), মূল্য এবং মেয়াদ নির্ধারণ করুন।
-          </p>
+      {error && (
+        <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center gap-2 text-xs font-medium">
+          <AlertCircle className="h-4 w-4 shrink-0" /> {error}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-5 items-start">
+        <div className="space-y-5 min-w-0">
+          {/* 1. Medicine */}
+          <Card n={1} icon={Pill} title="Medicine" subtitle="Name, generic, category and shelf">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Field label="Brand name" required>
+                <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Napa Extra" autoFocus />
+              </Field>
+              <Field label="Generic name" required hint={<SettingsLink tab="generics" label="+ Manage generics" />}>
+                <input
+                  className={inputCls}
+                  list="generic-options"
+                  value={generic}
+                  onChange={(e) => setGeneric(e.target.value)}
+                  placeholder="Type or pick, e.g. Paracetamol 500mg"
+                />
+                <datalist id="generic-options">
+                  {generics.map((g) => (
+                    <option key={g.id} value={g.name}>
+                      {g.therapeuticClass || ''}
+                    </option>
+                  ))}
+                </datalist>
+              </Field>
+              <Field label="Category" required hint={<SettingsLink tab="categories" label="+ Manage categories" />}>
+                <Select value={category || undefined} onValueChange={chooseCategory}>
+                  <SelectTrigger className={triggerCls}>
+                    <SelectValue placeholder={categories.length ? 'Choose category' : 'No categories — add in Product Settings'} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {categories.map((c) => (
+                      <SelectItem key={c.id} value={c.name}>
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="Rack / shelf" hint={<SettingsLink tab="racks" label="+ Manage racks" />}>
+                <Select value={rackLocation || NONE} onValueChange={(v) => setRackLocation(v === NONE ? '' : v)}>
+                  <SelectTrigger className={triggerCls}>
+                    <SelectValue placeholder="Not set" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE}>Not set</SelectItem>
+                    {racks.map((r) => (
+                      <SelectItem key={r.id} value={r.name}>
+                        {r.name}
+                        {r.zone ? ` — ${r.zone}` : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            </div>
+
+            {/* SKU / barcode */}
+            <div className="mt-5 rounded-2xl border border-slate-200 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
+                  <Barcode className="h-3.5 w-3.5 text-primary" /> SKU / Barcode (13 digits)
+                </span>
+                <div className="inline-flex rounded-xl bg-slate-100 p-0.5 text-[11px] font-semibold">
+                  <button type="button" onClick={() => setSkuMode('auto')} className={`px-3 py-1.5 rounded-lg cursor-pointer ${skuMode === 'auto' ? 'bg-white text-primary shadow-xs' : 'text-slate-500'}`}>
+                    Auto-generate
+                  </button>
+                  <button type="button" onClick={() => setSkuMode('scan')} className={`px-3 py-1.5 rounded-lg cursor-pointer ${skuMode === 'scan' ? 'bg-white text-primary shadow-xs' : 'text-slate-500'}`}>
+                    Use box barcode
+                  </button>
+                </div>
+              </div>
+              {skuMode === 'auto' ? (
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="font-mono text-sm font-bold tracking-widest text-dark">{autoSku || '— — —'}</span>
+                  <button type="button" onClick={() => refetchSku()} title="Refresh" className="p-1 rounded-md text-slate-400 hover:text-primary cursor-pointer">
+                    <RefreshCw className={`h-3.5 w-3.5 ${skuLoading ? 'animate-spin' : ''}`} />
+                  </button>
+                  <span className="text-[11px] text-slate-400">Unique code is locked in when you save.</span>
+                </div>
+              ) : (
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <div className="relative flex-1">
+                    <ScanLine className="h-4 w-4 text-slate-400 absolute left-3 top-3" />
+                    <input
+                      className={`${inputCls} pl-9 font-mono tracking-widest`}
+                      value={scannedSku}
+                      onChange={(e) => setScannedSku(e.target.value.replace(/\D/g, '').slice(0, 13))}
+                      placeholder="Scan or type the 13-digit barcode on the box"
+                      inputMode="numeric"
+                    />
+                  </div>
+                  {scannedSku && (
+                    <span className={`text-[11px] font-semibold ${scannedValid ? 'text-emerald-600' : 'text-rose-600'}`}>
+                      {scannedValid ? '✓ Valid barcode' : scannedSku.length < 13 ? `${13 - scannedSku.length} digits left` : 'Check digit is wrong'}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          </Card>
+
+          {/* 2. Packaging & quantity */}
+          <Card
+            n={2}
+            icon={Boxes}
+            title="Packaging & quantity bought"
+            subtitle="Pick a packing system from Product Settings"
+            right={<SettingsLink tab="packing" label="+ Packing systems" />}
+          >
+            <Field
+              label="Packing system"
+              className="mb-4"
+              hint={presets.length ? 'Fills the pack sizes below — you can still change them.' : 'No packing systems yet — add one in Product Settings.'}
+            >
+              <Select
+                value={presetId || CUSTOM}
+                onValueChange={(v) => {
+                  const p = presets.find((x) => x.id === v);
+                  if (p) applyPreset(p);
+                  else setPresetId('');
+                }}
+              >
+                <SelectTrigger className={triggerCls}>
+                  <SelectValue placeholder="Choose packing system" />
+                </SelectTrigger>
+                <SelectContent>
+                  {presets.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name} · {p.boxesPerCarton || 1}×{p.quantityPerBox}×{p.quantityPerStrip}
+                      {p.isDefault ? ' (default)' : ''}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value={CUSTOM}>Custom — type sizes myself</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+
+            <div className="rounded-2xl bg-slate-50 border border-slate-100 p-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <Field label={`${mainPackaging}es per ${cartonUnit}`}>
+                  <input type="number" min={1} className={inputCls} value={boxesPerCarton} onChange={(e) => { setBoxesPerCarton(Math.max(1, Number(e.target.value) || 1)); setPresetId(''); }} />
+                </Field>
+                <Field label={`${subPackaging}s per ${mainPackaging}`}>
+                  <input type="number" min={1} className={inputCls} value={perBox} onChange={(e) => { setPerBox(Math.max(1, Number(e.target.value) || 1)); setPresetId(''); }} />
+                </Field>
+                <Field label={`${unitLabel}s per ${subPackaging}`}>
+                  <input type="number" min={1} className={inputCls} value={perStrip} onChange={(e) => { setPerStrip(Math.max(1, Number(e.target.value) || 1)); setPresetId(''); }} />
+                </Field>
+              </div>
+              <p className="mt-3 text-[11px] text-slate-500">
+                1 {cartonUnit} = {boxesPerCarton} {mainPackaging} · 1 {mainPackaging} = {perBox} {subPackaging}
+                {hasStripLevel && ` · 1 ${subPackaging} = ${perStrip} ${unitLabel}`} → <strong className="text-dark">{unitsPerBox} {unitLabel} per {mainPackaging}</strong>
+              </p>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 gap-3 items-end">
+              <Field label={`${cartonUnit}s bought`}>
+                <input type="number" min={0} className={inputCls} value={cartons} onChange={(e) => setCartons(Math.max(0, Number(e.target.value) || 0))} />
+              </Field>
+              <Field label={`+ loose ${mainPackaging}es`}>
+                <input type="number" min={0} className={inputCls} value={looseBoxes} onChange={(e) => setLooseBoxes(Math.max(0, Number(e.target.value) || 0))} />
+              </Field>
+              <div className="col-span-2 sm:col-span-1 h-10 rounded-xl bg-primary/10 text-primary font-bold text-xs flex items-center justify-center">
+                {totalBoxes} {mainPackaging} = {totalUnits.toLocaleString()} {unitLabel}
+              </div>
+            </div>
+          </Card>
+
+          {/* 3. Prices */}
+          <Card n={3} icon={Tag} title="Buying & selling price" subtitle="Change any selling price — the others follow">
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_2fr] gap-4">
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-4 space-y-2">
+                <Field label={`Buying price per ${mainPackaging} (কেনা দাম)`}>
+                  <input type="number" min={0} step="0.01" className={`${inputCls} font-mono`} value={buyPerBox} onChange={(e) => setBuyPerBox(e.target.value)} placeholder="0.00" />
+                </Field>
+                <p className="text-[11px] text-amber-800">
+                  = {tk(buyUnit)} per {unitLabel}
+                  {hasStripLevel && ` · ${tk(buyUnit * perStrip)} per ${subPackaging}`}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4">
+                <span className="text-[11px] font-semibold text-slate-600">Selling price (বিক্রয় দাম)</span>
+                <div className={`mt-1.5 grid gap-2 ${hasStripLevel ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                  <Field label={`per ${unitLabel}`} required>
+                    <input type="number" min={0} step="0.01" className={`${inputCls} font-mono`} value={sellUnit} onChange={(e) => fromUnit(e.target.value)} placeholder="0.00" />
+                  </Field>
+                  {hasStripLevel && (
+                    <Field label={`per ${subPackaging}`}>
+                      <input type="number" min={0} step="0.01" className={`${inputCls} font-mono`} value={sellStrip} onChange={(e) => fromStrip(e.target.value)} placeholder="0.00" />
+                    </Field>
+                  )}
+                  <Field label={`per ${mainPackaging}`}>
+                    <input type="number" min={0} step="0.01" className={`${inputCls} font-mono`} value={sellBox} onChange={(e) => fromBox(e.target.value)} placeholder="0.00" />
+                  </Field>
+                </div>
+                {buyBox > 0 && sellBoxNum > 0 && (
+                  <p className={`mt-2 text-[11px] font-semibold ${marginBox >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                    {marginBox >= 0 ? 'Profit' : 'Loss'} {tk(Math.abs(marginBox))} per {mainPackaging} ({marginPct.toFixed(1)}%)
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="mt-4 rounded-2xl border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-[200px_1fr] gap-4 items-start">
+              <Field label="Max discount at sale (%)" hint="Empty = no limit · 0 = no discount">
+                <div className="relative">
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    className={`${inputCls} pr-8 font-mono`}
+                    value={maxDiscount}
+                    onChange={(e) => setMaxDiscount(e.target.value)}
+                    placeholder="No limit"
+                  />
+                  <span className="absolute right-3 top-2.5 text-xs text-slate-400">%</span>
+                </div>
+              </Field>
+              <div className="space-y-2">
+                <div className="flex flex-wrap gap-1.5 pt-5">
+                  {['', '0', '5', '10', '15', '20'].map((v) => (
+                    <button
+                      key={v || 'none'}
+                      type="button"
+                      onClick={() => setMaxDiscount(v)}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                        maxDiscount === v ? 'bg-primary text-white border-primary' : 'bg-white text-slate-600 border-slate-200 hover:border-primary/50'
+                      }`}
+                    >
+                      {v === '' ? 'No limit' : `${v}%`}
+                    </button>
+                  ))}
+                </div>
+                {lowestBoxPrice !== null && sellBoxNum > 0 && (
+                  <p className={`text-[11px] font-semibold ${discountBelowCost ? 'text-rose-600' : 'text-slate-500'}`}>
+                    POS can go down to {tk(lowestBoxPrice)} per {mainPackaging} ({tk(num(sellUnit) * (1 - (maxDiscNum || 0) / 100))} per {unitLabel})
+                    {discountBelowCost && ' — below your buying price!'}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <Field label="Batch no.">
+                <input className={`${inputCls} font-mono`} value={batchNo} onChange={(e) => setBatchNo(e.target.value)} />
+              </Field>
+              <Field label="Expiry date">
+                <input type="date" className={inputCls} value={expiryDate} min={today()} onChange={(e) => setExpiryDate(e.target.value)} />
+              </Field>
+              <Field label={`Low-stock alert (${unitLabel}s)`}>
+                <input type="number" min={0} className={inputCls} value={minAlert} onChange={(e) => setMinAlert(Math.max(0, Number(e.target.value) || 0))} />
+              </Field>
+            </div>
+          </Card>
+
+          {/* 4. Dosage rule */}
+          <Card
+            n={4}
+            icon={Utensils}
+            title="How to take (খাওয়ার নিয়ম)"
+            subtitle="Optional — printed for the patient"
+            right={<SettingsLink tab="dosage" label="+ Manage rules" />}
+          >
+            {dosageRules.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                No dosage rules yet. <SettingsLink tab="dosage" label="Add them in Product Settings" /> (one click loads 10 common rules).
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDosageRuleId('')}
+                  className={`px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${!dosageRuleId ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-500 border-slate-200'}`}
+                >
+                  None
+                </button>
+                {dosageRules.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => setDosageRuleId(r.id)}
+                    title={r.instruction || ''}
+                    className={`px-3 py-2 rounded-xl border text-left cursor-pointer transition ${
+                      dosageRuleId === r.id ? 'bg-primary text-white border-primary' : 'bg-white text-dark border-slate-200 hover:border-primary/50'
+                    }`}
+                  >
+                    <span className="block text-xs font-bold font-mono">{r.name}</span>
+                    {r.instruction && (
+                      <span className={`block text-[10px] ${dosageRuleId === r.id ? 'text-white/80' : 'text-slate-400'}`}>{r.instruction}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+            <Field label="Extra note (optional)" className="mt-4">
+              <input
+                className={inputCls}
+                value={dosageNote}
+                onChange={(e) => setDosageNote(e.target.value)}
+                placeholder="e.g. ভরা পেটে খাবেন / Do not take with milk"
+                maxLength={500}
+              />
+            </Field>
+          </Card>
+
+          {/* 5. Supplier & payment */}
+          <Card
+            n={5}
+            icon={Truck}
+            title="Supplier & payment"
+            subtitle="Due is calculated and added to the supplier ledger automatically"
+            right={
+              <Link to="/suppliers/new" className="text-[11px] font-semibold text-primary hover:underline inline-flex items-center gap-1">
+                <Plus className="h-3 w-3" /> New supplier
+              </Link>
+            }
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Field label="Supplier" required>
+                <Select value={supplierId || undefined} onValueChange={setSupplierId}>
+                  <SelectTrigger className={triggerCls}>
+                    <SelectValue placeholder={suppliers.length ? 'Choose supplier…' : 'No suppliers — add one first'} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {suppliers.map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {s.companyName}
+                        {Number(s.totalDue || 0) > 0 ? ` (due ${tk(Number(s.totalDue))})` : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="Purchase date">
+                <input type="date" className={inputCls} value={purchaseDate} max={today()} onChange={(e) => setPurchaseDate(e.target.value)} />
+              </Field>
+              <Field
+                label="Total bill (৳)"
+                hint={
+                  totalTouched ? (
+                    <button
+                      type="button"
+                      className="text-primary font-semibold cursor-pointer"
+                      onClick={() => {
+                        setTotalTouched(false);
+                        setTotalBill('');
+                      }}
+                    >
+                      Use calculated {tk(autoTotal)}
+                    </button>
+                  ) : (
+                    `${totalBoxes} ${mainPackaging} × ${tk(buyBox)}`
+                  )
+                }
+              >
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  className={`${inputCls} font-mono`}
+                  value={totalTouched ? totalBill : autoTotal ? autoTotal.toFixed(2) : ''}
+                  onChange={(e) => {
+                    setTotalTouched(true);
+                    setTotalBill(e.target.value);
+                  }}
+                  placeholder="0.00"
+                />
+              </Field>
+              <Field
+                label="Paid now (৳)"
+                hint={
+                  <span className="flex gap-3">
+                    <button type="button" className="text-primary font-semibold cursor-pointer" onClick={() => setPaid(bill.toFixed(2))}>
+                      Paid in full
+                    </button>
+                    <button type="button" className="text-slate-500 font-semibold cursor-pointer" onClick={() => setPaid('0')}>
+                      Nothing paid
+                    </button>
+                  </span>
+                }
+              >
+                <input type="number" min={0} step="0.01" className={`${inputCls} font-mono`} value={paid} onChange={(e) => setPaid(e.target.value)} placeholder="0.00" />
+              </Field>
+              <Field label="Payment method">
+                <Select value={paymentMethod} onValueChange={setPaymentMethod}>
+                  <SelectTrigger className={triggerCls}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {['Cash', 'bKash', 'Nagad', 'Bank Transfer', 'Cheque'].map((m) => (
+                      <SelectItem key={m} value={m}>
+                        {m}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="Voucher note (optional)">
+                <input className={inputCls} value={purchaseNote} onChange={(e) => setPurchaseNote(e.target.value)} placeholder="Supplier invoice no., remarks…" />
+              </Field>
+            </div>
+            <div className={`mt-4 rounded-2xl p-4 flex items-center justify-between ${due > 0 ? 'bg-rose-50 border border-rose-100' : 'bg-emerald-50 border border-emerald-100'}`}>
+              <span className="text-xs font-semibold text-slate-600">Due to {selectedSupplier?.companyName || 'supplier'} (বাকি)</span>
+              <span className={`text-xl font-black font-mono ${due > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>{tk(due)}</span>
+            </div>
+          </Card>
+
+          {/* 6. Photo & documents */}
+          <Card n={6} icon={Paperclip} title="Photo & documents" subtitle="Optional — product photo and any number of files">
+            <MedicineMediaFields
+              imageUrl={imageUrl}
+              onImageChange={setImageUrl}
+              documents={documents}
+              onDocumentsChange={setDocuments}
+              onUploadingChange={setFilesUploading}
+            />
+          </Card>
         </div>
 
-        {errorBanner && (
-          <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center gap-2 text-xs font-medium animate-in fade-in">
-            <AlertCircle className="h-4 w-4 shrink-0 text-rose-500" />
-            <span>{errorBanner}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Section 1: Brand & Category */}
-          <div className="space-y-4">
-            <div className="border-b border-slate-100 pb-2 flex items-center justify-between">
-              <h3 className="text-xs font-bold text-dark uppercase tracking-wider flex items-center gap-2">
-                <Pill className="h-4 w-4 text-emerald-600" />
-                <span>1. Drug Brand & Generic Information</span>
-              </h3>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">
-                  Brand Name & Dosage <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Napa Extra 500mg"
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  required
-                />
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <label className="font-bold text-slate-700">
-                    Generic Formula <span className="text-rose-500">*</span>
-                  </label>
-                  <Link
-                    to="/product-settings"
-                    className="text-[10px] font-bold text-emerald-700 hover:underline"
-                  >
-                    + Manage Generics
-                  </Link>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <Select
-                    value={
-                      genericsList.some((g) => g.name.toLowerCase() === generic.trim().toLowerCase())
-                        ? genericsList.find((g) => g.name.toLowerCase() === generic.trim().toLowerCase())!.name
-                        : '__manual__'
-                    }
-                    onValueChange={(val) => {
-                      if (val !== '__manual__') setGeneric(val);
-                    }}
-                  >
-                    <SelectTrigger className="h-9.5 bg-white">
-                      <SelectValue placeholder="Pick Saved Generic" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__manual__">-- Custom / Type Below --</SelectItem>
-                      {genericsList.map((g) => (
-                        <SelectItem key={g.id} value={g.name}>
-                          {g.name} {g.therapeuticClass ? `(${g.therapeuticClass})` : ''}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <input
-                    type="text"
-                    value={generic}
-                    onChange={(e) => setGeneric(e.target.value)}
-                    placeholder="e.g. Paracetamol + Caffeine"
-                    className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <label className="font-bold text-slate-700">Category / Dosage Form</label>
-                  <Link
-                    to="/product-settings"
-                    className="text-[10px] font-bold text-emerald-700 hover:underline"
-                  >
-                    + Manage Categories
-                  </Link>
-                </div>
-                <Select value={category} onValueChange={setCategory}>
-                  <SelectTrigger className="h-9.5 bg-white">
-                    <SelectValue placeholder="Select category" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {Array.from(new Set([...categories.map((c) => c.name), category].filter(Boolean))).map((catName) => (
-                      <SelectItem key={catName} value={catName}>
-                        {catName}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <label className="font-bold text-slate-700">Rack / Shelf Location</label>
-                  <Link
-                    to="/product-settings"
-                    className="text-[10px] font-bold text-emerald-700 hover:underline"
-                  >
-                    + Manage Racks
-                  </Link>
-                </div>
-                <Select
-                  value={rackLocation || '__none__'}
-                  onValueChange={(val) => setRackLocation(val === '__none__' ? '' : val)}
-                >
-                  <SelectTrigger className="h-9.5 bg-white">
-                    <SelectValue placeholder="Select Rack / Shelf / Fridge" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__none__">-- No Rack Selected --</SelectItem>
-                    {racksList.map((r) => (
-                      <SelectItem key={r.id} value={r.name}>
-                        {r.name} {r.zone ? `(${r.zone})` : ''}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <label className="font-bold text-slate-700">Manufacturer / Supplier Depot</label>
-                  <Link
-                    to="/suppliers/new?returnTo=/inventory/stock-in"
-                    className="text-[10px] font-bold text-emerald-700 hover:underline"
-                  >
-                    + Register New Supplier
-                  </Link>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <Select
-                    value={matchedRegisteredSupplier?.id || '__manual__'}
-                    onValueChange={(val) => {
-                      if (val === '__manual__') {
-                        setSupplierId('');
-                        return;
-                      }
-                      const selected = suppliers.find((s) => s.id === val);
-                      if (selected) {
-                        setSupplierId(selected.id);
-                        setSupplier(selected.companyName);
-                      }
-                    }}
-                  >
-                    <SelectTrigger className="h-9.5 bg-white">
-                      <SelectValue placeholder="Select Registered Supplier" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__manual__">-- Custom / Manual Entry --</SelectItem>
-                      {suppliers.map((sup) => (
-                        <SelectItem key={sup.id} value={sup.id}>
-                          {sup.companyName} {sup.contactPerson ? `(${sup.contactPerson})` : ''}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <input
-                    type="text"
-                    value={supplier}
-                    onChange={(e) => {
-                      setSupplier(e.target.value);
-                      const exact = suppliers.find(
-                        (s) => s.companyName.toLowerCase() === e.target.value.trim().toLowerCase()
-                      );
-                      setSupplierId(exact ? exact.id : '');
-                    }}
-                    placeholder="Or type supplier name..."
-                    className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Section 2: 4-Field Simplified Packaging Information */}
-          <div className="space-y-4 pt-2">
-            <div className="border-b border-slate-100 pb-2 flex items-center justify-between">
-              <h3 className="text-xs font-bold text-dark uppercase tracking-wider flex items-center gap-2">
-                <Boxes className="h-4 w-4 text-emerald-600" />
-                <span>2. Packaging Information (প্যাকেজিং তথ্য)</span>
-              </h3>
-              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                স্বয়ংক্রিয় হিসাব (Auto-Calculation)
-              </span>
-            </div>
-
-            {/* Packing System Quick-Selector Row */}
-            <div className="bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200/80 space-y-2.5">
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
-                  <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                  <span>Packing System সিলেক্ট করুন (Product Settings থেকে অটো ক্যালকুলেশন):</span>
-                </span>
-                <Link
-                  to="/product-settings"
-                  className="text-[10px] font-bold text-emerald-700 hover:underline"
-                >
-                  + Product Settings (Units & Packing System)
-                </Link>
-              </div>
-
-              {presets.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {presets.map((preset) => {
-                    const isSelected = packingSystemId === preset.id;
-                    const bPerC = Number(preset.boxesPerCarton) || 1;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => applyPreset(preset)}
-                        className={`text-[11px] px-3 py-1.5 rounded-xl font-medium border transition-all cursor-pointer flex items-center gap-1.5 ${
-                          isSelected
-                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                            : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/50'
-                        }`}
-                      >
-                        <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded ${isSelected ? 'bg-emerald-800 text-emerald-100' : 'bg-slate-900 text-white'}`}>
-                          {preset.packingType || 'Tablet'}
-                        </span>
-                        <span>{preset.name}</span>
-                        <span className={`text-[10px] px-1.5 py-0.2 rounded-md font-mono ${isSelected ? 'bg-emerald-700 text-emerald-100' : 'bg-slate-100 text-slate-600'}`}>
-                          {bPerC}×{preset.quantityPerBox}×{preset.quantityPerStrip}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Hierarchy Configuration (Carton -> Box -> Pata -> Base Unit) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="space-y-1.5">
-                <label className="font-bold text-slate-700">
-                  1. Packing Type & Base Unit <span className="text-rose-500">*</span>
-                </label>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <input
-                    type="text"
-                    value={mainPackaging}
-                    onChange={(e) => setMainPackaging(e.target.value)}
-                    placeholder="Box"
-                    className="w-full h-9.5 px-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                    required
-                  />
-                  <input
-                    type="text"
-                    value={smallestUnit}
-                    onChange={(e) => setSmallestUnit(e.target.value)}
-                    placeholder="Tablet"
-                    className="w-full h-9.5 px-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                    required
-                  />
-                </div>
-                <span className="text-[10px] text-slate-400 block">Box / Bottle • Base Unit</span>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="font-bold text-slate-700">
-                  2. Per {subPackaging} (পাতায় কয়টি {smallestUnit}) <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  value={quantityPerStrip}
-                  onChange={(e) => {
-                    const val = Math.max(1, parseInt(e.target.value, 10) || 1);
-                    setQuantityPerStrip(val);
-                    const unitPrice = parseFloat(unitSellingPrice) || 0;
-                    if (unitPrice > 0) {
-                      const stripP = unitPrice * val;
-                      setStripSellingPrice(stripP.toFixed(2));
-                      setBoxSellingPrice((stripP * quantityPerBox).toFixed(2));
-                    }
-                  }}
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  required
-                />
-                <span className="text-[10px] text-slate-400 block">১ {subPackaging}-এ কয়টি {smallestUnit}</span>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="font-bold text-slate-700">
-                  3. {subPackaging} Per {mainPackaging} (বক্সে কয় পাতা) <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  value={quantityPerBox}
-                  onChange={(e) => {
-                    const val = Math.max(1, parseInt(e.target.value, 10) || 1);
-                    setQuantityPerBox(val);
-                    const stripP = parseFloat(stripSellingPrice) || 0;
-                    if (stripP > 0) setBoxSellingPrice((stripP * val).toFixed(2));
-                  }}
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  required
-                />
-                <span className="text-[10px] text-slate-400 block">১ {mainPackaging}-এ কয়টি {subPackaging}</span>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="font-bold text-slate-700">
-                  4. {mainPackaging} Per {cartonUnit} (কার্টুনে কয় বক্স) <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  value={boxesPerCarton}
-                  onChange={(e) => {
-                    const val = Math.max(1, parseInt(e.target.value, 10) || 1);
-                    setBoxesPerCarton(val);
-                    recalcPurchaseFromBoxCost(purchasePricePerBox, cartonsCount * val + extraBoxes);
-                  }}
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  required
-                />
-                <span className="text-[10px] text-slate-400 block">১ {cartonUnit}-এ কয়টি {mainPackaging}</span>
-              </div>
-            </div>
-
-            {/* Received Quantity: Cartons & Extra Boxes */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">
-                  Inner / Pata Unit Name
-                </label>
-                <input
-                  type="text"
-                  value={subPackaging}
-                  onChange={(e) => setSubPackaging(e.target.value)}
-                  placeholder="Strip / Bottle / Vial"
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  required
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">
-                  Received {cartonUnit}s (কয়টি কার্টুন রিসিভ হলো)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={cartonsCount}
-                  onChange={(e) =>
-                    handleCartonsOrBoxesChange(Math.max(0, parseInt(e.target.value, 10) || 0), extraBoxes)
-                  }
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">
-                  Extra {mainPackaging}es (অতিরিক্ত বক্স)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={extraBoxes}
-                  onChange={(e) =>
-                    handleCartonsOrBoxesChange(cartonsCount, Math.max(0, parseInt(e.target.value, 10) || 0))
-                  }
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                />
-              </div>
-            </div>
-
-            {/* Live Auto-Calculation Card */}
-            <div className="p-5 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-3">
-              <div className="flex items-center justify-between border-b border-emerald-200/80 pb-2">
-                <div className="flex items-center gap-2">
-                  <Calculator className="h-4 w-4 text-emerald-700" />
-                  <span className="font-black text-xs text-emerald-900 uppercase tracking-wider">
-                    কার্টুন, বক্স, পাতা ও মোট স্টক হিসাব (Live Calculation)
-                  </span>
-                </div>
-                <span className="text-[11px] font-mono font-bold text-emerald-800">
-                  {name || 'Medicine Stock'}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
-                <div className="bg-white p-2.5 rounded-xl border border-emerald-200 shadow-2xs">
-                  <span className="text-[10px] text-slate-400 font-bold uppercase block">1 {cartonUnit}</span>
-                  <span className="text-sm font-black text-dark font-mono mt-0.5 block">
-                    {totalPerCarton.toLocaleString()} {smallestUnit}s
-                  </span>
-                  <span className="text-[10px] text-slate-400">{boxesPerCarton} {mainPackaging}s</span>
-                </div>
-                <div className="bg-white p-2.5 rounded-xl border border-emerald-200 shadow-2xs">
-                  <span className="text-[10px] text-slate-400 font-bold uppercase block">1 {mainPackaging}</span>
-                  <span className="text-sm font-black text-dark font-mono mt-0.5 block">
-                    {totalPerBox.toLocaleString()} {smallestUnit}s
-                  </span>
-                  <span className="text-[10px] text-slate-400">{quantityPerBox} {subPackaging}s</span>
-                </div>
-                <div className="bg-white p-2.5 rounded-xl border border-emerald-200 shadow-2xs">
-                  <span className="text-[10px] text-slate-400 font-bold uppercase block">Total {mainPackaging} / {subPackaging}</span>
-                  <span className="text-sm font-black text-emerald-700 font-mono mt-0.5 block">
-                    {effectiveBoxes} / {totalStrips}
-                  </span>
-                </div>
-                <div className="bg-emerald-600 text-white p-2.5 rounded-xl shadow-sm">
-                  <span className="text-[10px] text-emerald-100 font-bold uppercase block">Grand Total Stock</span>
-                  <span className="text-sm font-black font-mono mt-0.5 block">
-                    {totalPieces.toLocaleString()} {smallestUnit}s
-                  </span>
-                </div>
-              </div>
-
-              <div className="text-[11px] font-mono text-emerald-900 bg-white/70 px-3 py-1.5 rounded-xl border border-emerald-200/60 flex flex-wrap items-center justify-center gap-2">
-                <span>{cartonsCount} {cartonUnit} (+{extraBoxes} {mainPackaging})</span>
-                <ArrowRight className="h-3 w-3 text-emerald-600" />
-                <span>{effectiveBoxes} {mainPackaging}s</span>
-                <ArrowRight className="h-3 w-3 text-emerald-600" />
-                <span>{totalStrips} {subPackaging}s</span>
-                <ArrowRight className="h-3 w-3 text-emerald-600" />
-                <span className="font-bold text-emerald-800">{totalPieces.toLocaleString()} {smallestUnit}s</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Section 3: Pricing & Expiry */}
-          <div className="space-y-4 pt-2">
-            <div className="border-b border-slate-100 pb-2 flex items-center justify-between">
-              <h3 className="text-xs font-bold text-dark uppercase tracking-wider flex items-center gap-2">
-                <DollarSign className="h-4 w-4 text-emerald-600" />
-                <span>3. Selling Pricing, Batch & Expiry</span>
-              </h3>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">
-                  Unit Price (৳ / {smallestUnit}) <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={unitSellingPrice}
-                  onChange={(e) => handleUnitPriceChange(e.target.value)}
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  required
-                />
-                <span className="text-[10px] text-slate-400">প্রতি {smallestUnit}-এর বিক্রয়মূল্য</span>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">
-                  Strip Price (৳ / {subPackaging})
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={stripSellingPrice}
-                  onChange={(e) => handleStripPriceChange(e.target.value)}
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                />
-                <span className="text-[10px] text-slate-400">
-                  {quantityPerStrip} {smallestUnit}s = ৳{stripSellingPrice}
-                </span>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">
-                  Box Price (৳ / {mainPackaging})
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={boxSellingPrice}
-                  onChange={(e) => setBoxSellingPrice(e.target.value)}
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                />
-                <span className="text-[10px] text-slate-400">
-                  {quantityPerBox} {subPackaging}s = ৳{boxSellingPrice}
-                </span>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">Batch Number</label>
-                <input
-                  type="text"
-                  value={batchNo}
-                  onChange={(e) => setBatchNo(e.target.value)}
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">Expiry Date</label>
-                <input
-                  type="date"
-                  value={expiryDate}
-                  onChange={(e) => setExpiryDate(e.target.value)}
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">Low Stock Alert Level ({smallestUnit}s)</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={minThresholdPieces}
-                  onChange={(e) => setMinThresholdPieces(parseInt(e.target.value, 10) || 0)}
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Section 4: Supplier Purchase Billing & Auto Due Calculation */}
-          <div className="space-y-4 pt-2">
-            <div className="border-b border-slate-100 pb-2 flex items-center justify-between">
-              <h3 className="text-xs font-bold text-dark uppercase tracking-wider flex items-center gap-2">
-                <Wallet className="h-4 w-4 text-emerald-600" />
-                <span>4. Supplier Purchase Billing & Payment (সাপ্লায়ার ক্রয় ও বকেয়া হিসাব)</span>
-              </h3>
-              {matchedRegisteredSupplier ? (
-                <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full">
-                  Linked: {matchedRegisteredSupplier.companyName}
-                </span>
+        {/* Summary */}
+        <aside className="lg:sticky lg:top-4 space-y-4">
+          <div className="bg-white rounded-3xl border border-slate-100 shadow-[0_4px_20px_rgba(0,0,0,0.03)] p-5">
+            <div className="flex items-start gap-3">
+              {imageUrl ? (
+                <img src={imageUrl} alt="" className="h-10 w-10 rounded-2xl object-cover border border-slate-100 shrink-0" />
               ) : (
-                <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
-                  Select a registered supplier above to save voucher history
+                <span className="h-10 w-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                  <ClipboardList className="h-5 w-5" />
                 </span>
               )}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">Supply / Purchase Date</label>
-                <input
-                  type="date"
-                  value={purchaseDate}
-                  onChange={(e) => setPurchaseDate(e.target.value)}
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-semibold"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">
-                  Purchase Cost (৳ / {mainPackaging})
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={purchasePricePerBox}
-                  onChange={(e) => handleBoxCostChange(e.target.value)}
-                  placeholder="e.g. 280.00"
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                />
-                <span className="text-[10px] text-slate-400">
-                  {effectiveBoxes} {mainPackaging}s × ৳{purchasePricePerBox || 0}
-                </span>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">Total Purchase Bill (৳)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={totalPurchaseAmount}
-                  onChange={(e) => handleTotalPurchaseChange(e.target.value)}
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold text-dark focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                />
-                <span className="text-[10px] text-slate-400">সাপ্লায়ারের মোট বিল</span>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">Paid Amount Today (৳)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={paidAmount}
-                  onChange={(e) => setPaidAmount(e.target.value)}
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono font-bold text-emerald-700 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                />
-                <div className="flex gap-1 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setPaidAmount(totalBillNum.toFixed(2))}
-                    className="text-[10px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold cursor-pointer"
-                  >
-                    Full Paid
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPaidAmount((totalBillNum / 2).toFixed(2))}
-                    className="text-[10px] px-2 py-0.5 rounded bg-slate-50 text-slate-600 border border-slate-200 font-bold cursor-pointer"
-                  >
-                    50%
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPaidAmount('0')}
-                    className="text-[10px] px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-bold cursor-pointer"
-                  >
-                    Due (0)
-                  </button>
+              <div className="min-w-0">
+                <div className="text-sm font-black truncate">{name || 'New medicine'}</div>
+                <div className="text-[11px] text-slate-400 truncate">
+                  {generic || 'Generic name'} · {category || 'Category'}
                 </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">Payment Method</label>
-                <Select value={paymentMethod} onValueChange={setPaymentMethod}>
-                  <SelectTrigger className="h-9.5 bg-white">
-                    <SelectValue placeholder="Select payment method" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Cash">Cash</SelectItem>
-                    <SelectItem value="Bank Transfer">Bank Transfer</SelectItem>
-                    <SelectItem value="bKash">bKash</SelectItem>
-                    <SelectItem value="Nagad">Nagad</SelectItem>
-                    <SelectItem value="Cheque">Cheque</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1 sm:col-span-2">
-                <label className="font-bold text-slate-700">Voucher / Invoice Note (Optional)</label>
-                <input
-                  type="text"
-                  value={purchaseNotes}
-                  onChange={(e) => setPurchaseNotes(e.target.value)}
-                  placeholder="e.g. Received from ASM with challan #452"
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs"
-                />
-              </div>
+            <div className="mt-4 rounded-2xl border border-dashed border-slate-200 p-3 flex flex-col items-center min-h-[86px] justify-center">
+              {barcodeSvg ? (
+                <div className="[&>svg]:max-w-full [&>svg]:h-auto" dangerouslySetInnerHTML={{ __html: barcodeSvg }} />
+              ) : (
+                <span className="text-[11px] text-slate-400">{skuMode === 'scan' ? 'Scan the box barcode' : 'Loading SKU…'}</span>
+              )}
             </div>
 
-            {/* Auto-Calculated Supplier Ledger Bar */}
-            <div className="p-4 rounded-2xl bg-slate-900 text-white grid grid-cols-3 gap-4 text-center">
-              <div>
-                <span className="text-[10px] text-slate-400 font-bold uppercase block">Total Bill</span>
-                <span className="text-base font-black font-mono mt-0.5 block">
-                  ৳{totalBillNum.toFixed(2)}
-                </span>
+            <dl className="mt-4 space-y-2 text-xs">
+              {[
+                ['Stock in', `${totalBoxes} ${mainPackaging} · ${totalUnits.toLocaleString()} ${unitLabel}`],
+                ['Buying cost', tk(bill)],
+                ['Selling value', tk(sellBoxNum * totalBoxes)],
+                ['Expected profit', tk(sellBoxNum * totalBoxes - bill)],
+                ['Paid', tk(paidNum)],
+              ].map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-2">
+                  <dt className="text-slate-500">{k}</dt>
+                  <dd className="font-semibold font-mono text-right">{v}</dd>
+                </div>
+              ))}
+              <div className="flex justify-between gap-2 pt-2 border-t border-slate-100">
+                <dt className="font-bold">Due</dt>
+                <dd className={`font-black font-mono ${due > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>{tk(due)}</dd>
               </div>
-              <div className="border-x border-slate-700">
-                <span className="text-[10px] text-emerald-400 font-bold uppercase block">Paid Now</span>
-                <span className="text-base font-black font-mono text-emerald-400 mt-0.5 block">
-                  ৳{paidNum.toFixed(2)}
-                </span>
+              <div className="flex justify-between gap-2">
+                <dt className="text-slate-500">Max discount</dt>
+                <dd className="font-semibold text-right">{maxDiscNum === null ? 'No limit' : `${maxDiscNum}%`}</dd>
               </div>
-              <div>
-                <span className="text-[10px] text-rose-400 font-bold uppercase block">Auto Due (বকেয়া)</span>
-                <span
-                  className={`text-base font-black font-mono mt-0.5 block ${
-                    dueNum > 0 ? 'text-rose-400' : 'text-emerald-400'
-                  }`}
-                >
-                  ৳{dueNum.toFixed(2)}
-                </span>
-              </div>
-            </div>
-          </div>
+              {selectedRule && (
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-500">Dose</dt>
+                  <dd className="font-semibold text-right">{selectedRule.name}</dd>
+                </div>
+              )}
+            </dl>
 
-          {/* Form Actions */}
-          <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
-            <button
-              type="button"
-              onClick={() => navigate('/inventory')}
-              className="px-5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
-            >
-              Cancel
-            </button>
             <button
               type="submit"
-              disabled={isLoading}
-              className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              disabled={saving || filesUploading}
+              className="mt-5 w-full h-11 rounded-2xl bg-primary hover:bg-primary-hover text-white text-sm font-bold flex items-center justify-center gap-2 shadow-lg shadow-primary/20 disabled:opacity-60 cursor-pointer"
             >
-              {isLoading ? (
-                <>
-                  <div className="h-4 w-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  <span>Saving Medicine Stock...</span>
-                </>
-              ) : (
-                <>
-                  <PlusCircle className="h-4 w-4" />
-                  <span>Confirm & Save Medicine (সংরক্ষণ করুন)</span>
-                </>
-              )}
+              {saving || filesUploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+              {filesUploading ? 'Uploading files…' : 'Save medicine'}
             </button>
+            <p className="mt-2 text-[10.5px] text-slate-400 text-center flex items-center justify-center gap-1">
+              <Check className="h-3 w-3" /> Stock, SKU and supplier due are saved together
+            </p>
           </div>
-        </form>
+        </aside>
       </div>
-    </div>
+    </form>
   );
 };
 

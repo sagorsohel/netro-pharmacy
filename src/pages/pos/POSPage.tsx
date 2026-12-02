@@ -25,6 +25,8 @@ import {
 } from '../../store/api/customerApi';
 import { useAppSelector } from '../../store/hooks';
 import { printPharmacySlip } from '../../utils/printPharmacySlip';
+import { useGetSellersQuery, roleLabel } from '../../store/api/sellerApi';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 
 export interface CartMedicineItem {
   medicineId: string;
@@ -42,13 +44,49 @@ export interface CartMedicineItem {
   discountVal: number;
   discountAmount: number;
   finalAmount: number;
+  /** highest discount % allowed for this medicine (from Add Medicine); null = no limit */
+  maxDiscountPercent: number | null;
 }
+
+const toMaxPct = (v: unknown): number | null => {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+
+/** Recalculates a cart line. Keeps the discount inside the medicine's limit; returns true if it had to cut it. */
+const recalcLine = (item: CartMedicineItem): boolean => {
+  const lineGross = item.quantity * item.unitPrice;
+  let discAmt = item.discountType === 'percent' ? (lineGross * (item.discountVal || 0)) / 100 : item.discountVal || 0;
+  let clamped = false;
+  if (item.maxDiscountPercent !== null) {
+    const cap = (lineGross * item.maxDiscountPercent) / 100;
+    if (discAmt > cap + 0.0001) {
+      discAmt = cap;
+      item.discountVal = item.discountType === 'percent' ? item.maxDiscountPercent : Number(cap.toFixed(2));
+      clamped = true;
+    }
+  }
+  discAmt = Math.min(discAmt, lineGross);
+  item.discountAmount = discAmt;
+  item.finalAmount = Math.max(0, lineGross - discAmt);
+  return clamped;
+};
 
 export const POSPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const prefillPhone = searchParams.get('phone');
-  const { pharmacy } = useAppSelector((state) => state.auth);
+  const { pharmacy, user } = useAppSelector((state) => state.auth);
+
+  // Seller: any active staff member (owner/admin included). Defaults to whoever is logged in.
+  const { data: sellersRes } = useGetSellersQuery();
+  const sellers = useMemo(() => sellersRes?.data || [], [sellersRes]);
+  const [sellerId, setSellerId] = useState('');
+  useEffect(() => {
+    if (sellerId || !sellers.length) return;
+    setSellerId(sellers.find((s) => s.id === user?.id)?.id || sellers[0].id);
+  }, [sellers, sellerId, user?.id]);
 
   // Queries & Mutations
   const { data: medicinesRes } = useGetMedicinesQuery({ limit: 200 });
@@ -165,13 +203,7 @@ export const POSPage: React.FC = () => {
       }
 
       item.quantity = newQty;
-      const lineGross = item.quantity * item.unitPrice;
-      const discAmt =
-        item.discountType === 'percent'
-          ? (lineGross * (item.discountVal || 0)) / 100
-          : item.discountVal || 0;
-      item.discountAmount = discAmt;
-      item.finalAmount = Math.max(0, lineGross - discAmt);
+      recalcLine(item);
       setCartItems(updated);
     } else {
       if (available <= 0) {
@@ -195,6 +227,7 @@ export const POSPage: React.FC = () => {
         discountVal: 0,
         discountAmount: 0,
         finalAmount: piecePrice,
+        maxDiscountPercent: toMaxPct(medicine.maxDiscountPercent),
       };
 
       setCartItems([...cartItems, newItem]);
@@ -225,13 +258,7 @@ export const POSPage: React.FC = () => {
       );
     }
 
-    const lineGross = item.quantity * item.unitPrice;
-    const discAmt =
-      item.discountType === 'percent'
-        ? (lineGross * (item.discountVal || 0)) / 100
-        : item.discountVal || 0;
-    item.discountAmount = discAmt;
-    item.finalAmount = Math.max(0, lineGross - discAmt);
+    recalcLine(item);
     setCartItems(updated);
   };
 
@@ -247,13 +274,7 @@ export const POSPage: React.FC = () => {
     }
 
     item.quantity = newQty;
-    const lineGross = item.quantity * item.unitPrice;
-    const discAmt =
-      item.discountType === 'percent'
-        ? (lineGross * (item.discountVal || 0)) / 100
-        : item.discountVal || 0;
-    item.discountAmount = discAmt;
-    item.finalAmount = Math.max(0, lineGross - discAmt);
+    recalcLine(item);
     setCartItems(updated);
     setErrorBanner(null);
   };
@@ -267,10 +288,9 @@ export const POSPage: React.FC = () => {
     const item = updated[index];
     item.discountType = type;
     item.discountVal = val;
-    const lineGross = item.quantity * item.unitPrice;
-    const discAmt = type === 'percent' ? (lineGross * val) / 100 : val;
-    item.discountAmount = discAmt;
-    item.finalAmount = Math.max(0, lineGross - discAmt);
+    if (recalcLine(item)) {
+      setErrorBanner(`${item.name}: maximum discount is ${item.maxDiscountPercent}%.`);
+    }
     setCartItems(updated);
   };
 
@@ -296,12 +316,26 @@ export const POSPage: React.FC = () => {
 
   const afterLineDisc = Math.max(0, grossSubtotal - lineDiscountsTotal);
 
-  const invoiceDiscount = useMemo(() => {
+  // Bill-level discount can only use what is left of each medicine's discount limit
+  const maxTotalDiscount = useMemo(
+    () =>
+      cartItems.reduce((acc, item) => {
+        const lineGross = item.quantity * item.unitPrice;
+        return acc + (item.maxDiscountPercent === null ? lineGross : (lineGross * item.maxDiscountPercent) / 100);
+      }, 0),
+    [cartItems]
+  );
+  const maxInvoiceDiscount = Math.max(0, maxTotalDiscount - lineDiscountsTotal);
+  const hasDiscountLimit = cartItems.some((item) => item.maxDiscountPercent !== null);
+
+  const requestedInvoiceDiscount = useMemo(() => {
     if (discountType === 'percent') {
       return (afterLineDisc * (discountVal || 0)) / 100;
     }
     return discountVal || 0;
   }, [afterLineDisc, discountType, discountVal]);
+  const invoiceDiscount = Math.min(requestedInvoiceDiscount, maxInvoiceDiscount);
+  const invoiceDiscountCut = requestedInvoiceDiscount > maxInvoiceDiscount + 0.001;
 
   const totalDiscount = lineDiscountsTotal + invoiceDiscount;
   const grandTotal = Math.max(0, grossSubtotal - totalDiscount);
@@ -328,18 +362,31 @@ export const POSPage: React.FC = () => {
       return;
     }
 
+    if (sellers.length && !sellerId) {
+      setErrorBanner('Please choose who is selling (Seller).');
+      return;
+    }
+
+    // a due (বাকি) must belong to a known customer, so it can be collected later
+    if (dueAmount > 0.009 && !selectedCustomer && !(customerPhone.trim() && customerName.trim())) {
+      setErrorBanner('To keep a due (বাকি), pick the customer or add their name and phone (New Patient).');
+      return;
+    }
+
     const finalCustomerName = customerName.trim() || 'Walk-in Customer';
     const finalPhone = customerPhone.trim() || '01700000000';
 
     try {
+      let customerId: string | undefined = selectedCustomer?.id;
       // 1. If in 'new' intake mode or customer phone is provided and no customer selected, auto-register customer strictly in THIS pharmacy
       if (intakeMode === 'new' && customerPhone.trim()) {
         try {
-          await createCustomer({
+          const created = await createCustomer({
             name: finalCustomerName,
             phone: finalPhone,
             address: customerAddress.trim() || undefined,
           }).unwrap();
+          customerId = created?.data?.id || customerId;
         } catch {
           // If already registered or minor warning, continue smoothly with invoice
         }
@@ -358,9 +405,13 @@ export const POSPage: React.FC = () => {
         discountPercentage: (grossSubtotal > 0 ? (totalDiscount / grossSubtotal) * 100 : 0).toFixed(1),
         grandTotal: grandTotal.toFixed(2),
         status: dueAmount <= 0 ? 'Paid' : 'Partial',
+        paidAmount: Math.min(grandTotal, Math.max(0, parsedPaid)).toFixed(2),
+        dueAmount: dueAmount.toFixed(2),
+        customerId,
         whatsappSent,
         smsSent: false,
         paymentMethod,
+        sellerId: sellerId || undefined,
         items: cartItems.map((item) => ({
           medicineId: item.medicineId,
           name: item.name,
@@ -944,6 +995,11 @@ export const POSPage: React.FC = () => {
                               {item.discountType === 'amount' ? '৳' : '%'}
                             </button>
                           </div>
+                          {item.maxDiscountPercent !== null && (
+                            <div className="text-[9.5px] text-amber-600 font-semibold mt-0.5">
+                              max {item.maxDiscountPercent}%
+                            </div>
+                          )}
                         </td>
 
                         {/* Net Total */}
@@ -977,7 +1033,7 @@ export const POSPage: React.FC = () => {
             {/* Left Col (4 Cols): Special Invoice Discount & Payment Method */}
             <div className="lg:col-span-4 space-y-1">
               <div className="flex items-center gap-2">
-                <span className="text-[11px] font-medium text-slate-600 shrink-0">Inv Disc:</span>
+                <span className="text-[11px] font-medium text-slate-600 shrink-0 w-[46px]">Inv Disc:</span>
                 <div className="flex items-center border border-slate-300 rounded-lg overflow-hidden flex-1 h-8">
                   <input
                     type="number"
@@ -999,20 +1055,46 @@ export const POSPage: React.FC = () => {
                   </button>
                 </div>
               </div>
+              {hasDiscountLimit && (
+                <div className={`text-[10px] font-semibold ${invoiceDiscountCut ? 'text-rose-600' : 'text-amber-600'}`}>
+                  {invoiceDiscountCut
+                    ? `Discount limited to ৳${maxInvoiceDiscount.toFixed(2)} (medicine discount limits)`
+                    : `Max bill discount: ৳${maxInvoiceDiscount.toFixed(2)}`}
+                </div>
+              )}
 
               <div className="flex items-center gap-2">
-                <span className="text-[11px] font-medium text-slate-600 shrink-0">Pay Via:</span>
-                <select
-                  value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value)}
-                  className="w-full h-8 px-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 focus:outline-hidden focus:border-emerald-500 cursor-pointer"
-                >
-                  <option value="Cash">Cash at Counter</option>
-                  <option value="bKash / MFS">bKash / MFS</option>
-                  <option value="Nagad">Nagad MFS</option>
-                  <option value="Card">Card POS</option>
-                  <option value="Bank Wire">Bank Wire</option>
-                </select>
+                <span className="text-[11px] font-medium text-slate-600 shrink-0 w-[46px]">Pay Via:</span>
+                <Select value={paymentMethod} onValueChange={setPaymentMethod}>
+                  <SelectTrigger className="h-8 border-slate-300">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Cash">Cash at Counter</SelectItem>
+                    <SelectItem value="bKash / MFS">bKash / MFS</SelectItem>
+                    <SelectItem value="Nagad">Nagad MFS</SelectItem>
+                    <SelectItem value="Card">Card POS</SelectItem>
+                    <SelectItem value="Bank Wire">Bank Wire</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-medium text-slate-600 shrink-0 w-[46px]">Seller:</span>
+                <Select value={sellerId || undefined} onValueChange={setSellerId}>
+                  <SelectTrigger className={`h-8 ${sellers.length && !sellerId ? 'border-rose-300' : 'border-slate-300'}`}>
+                    <SelectValue placeholder={sellers.length ? 'Choose seller…' : 'Loading staff…'} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {sellers.map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {s.name}
+                        <span className="text-slate-400 font-normal"> · {roleLabel(s.role)}</span>
+                        {s.id === user?.id ? <span className="text-emerald-600 font-normal"> (you)</span> : null}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
 

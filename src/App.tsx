@@ -12,6 +12,12 @@ import { POSPage } from './pages/pos/POSPage';
 import { InventoryPage } from './pages/inventory/InventoryPage';
 import { StockInPage } from './pages/inventory/StockInPage';
 import { EditMedicinePage } from './pages/inventory/EditMedicinePage';
+import { MedicineDetailsPage } from './pages/inventory/MedicineDetailsPage';
+import { PurchaseHistoryPage } from './pages/purchases/PurchaseHistoryPage';
+import { ProfitLossPage } from './pages/reports/ProfitLossPage';
+import { ExpensesPage } from './pages/expenses/ExpensesPage';
+import { CustomersPage } from './pages/customers/CustomersPage';
+import { CustomerDetailsPage } from './pages/customers/CustomerDetailsPage';
 import { InvoicesPage } from './pages/invoices/InvoicesPage';
 import { InvoiceDetailsPage } from './pages/invoices/InvoiceDetailsPage';
 import { StaffPage } from './pages/staff/StaffPage';
@@ -52,6 +58,12 @@ export const App: React.FC = () => {
           <Route path="/inventory" element={<InventoryPage />} />
           <Route path="/inventory/stock-in" element={<StockInPage />} />
           <Route path="/inventory/edit/:id" element={<EditMedicinePage />} />
+          <Route path="/inventory/:id" element={<MedicineDetailsPage />} />
+          <Route path="/purchases" element={<PurchaseHistoryPage />} />
+          <Route path="/profit-loss" element={<ProfitLossPage />} />
+          <Route path="/expenses" element={<ExpensesPage />} />
+          <Route path="/customers" element={<CustomersPage />} />
+          <Route path="/customers/:id" element={<CustomerDetailsPage />} />
           <Route path="/invoices" element={<InvoicesPage />} />
           <Route path="/invoices/:id" element={<InvoiceDetailsPage />} />
           <Route path="/staff" element={<StaffPage />} />

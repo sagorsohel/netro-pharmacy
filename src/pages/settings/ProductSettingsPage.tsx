@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAppSelector } from '../../store/hooks';
 import {
   useGetUnitsQuery,
@@ -32,6 +32,11 @@ import {
   useCreateRackMutation,
   useUpdateRackMutation,
   useDeleteRackMutation,
+  useGetDosageRulesQuery,
+  useSeedDefaultDosageRulesMutation,
+  useCreateDosageRuleMutation,
+  useUpdateDosageRuleMutation,
+  useDeleteDosageRuleMutation,
 } from '../../store/api/productCatalogApi';
 import {
   SlidersHorizontal,
@@ -51,6 +56,7 @@ import {
   Tag,
   FlaskConical,
   MapPin,
+  Utensils,
 } from 'lucide-react';
 import {
   Select,
@@ -88,7 +94,16 @@ export const ProductSettingsPage: React.FC = () => {
   const { pharmacy } = useAppSelector((state) => state.auth);
   const pharmacyId = pharmacy?.id || 1001;
 
-  const [activeTab, setActiveTab] = useState<'units' | 'packing' | 'categories' | 'generics' | 'racks'>('units');
+  type SettingsTab = 'units' | 'packing' | 'categories' | 'generics' | 'racks' | 'dosage';
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabFromUrl = searchParams.get('tab') as SettingsTab | null;
+  const [activeTab, setActiveTabState] = useState<SettingsTab>(
+    tabFromUrl && ['units', 'packing', 'categories', 'generics', 'racks', 'dosage'].includes(tabFromUrl) ? tabFromUrl : 'units'
+  );
+  const setActiveTab = (t: SettingsTab) => {
+    setActiveTabState(t);
+    setSearchParams(t === 'units' ? {} : { tab: t }, { replace: true });
+  };
 
   // =========================================================================
   // TABS 3, 4, 5: CATEGORIES, GENERICS & RACKS STATE
@@ -140,6 +155,23 @@ export const ProductSettingsPage: React.FC = () => {
   const [deleteRack, { isLoading: isDeletingRack }] = useDeleteRackMutation();
   const racks = rackResponse?.data || [];
   const rackPagination = rackResponse?.pagination || { total: 0, page: 1, limit: 10, totalPages: 1 };
+
+  // Dosage rules (খাওয়ার নিয়ম)
+  const [doseSearch, setDoseSearch] = useState('');
+  const [dosePage, setDosePage] = useState(1);
+  const [doseLimit, setDoseLimit] = useState(10);
+  const { data: doseResponse, isLoading: isLoadingDoses } = useGetDosageRulesQuery({
+    pharmacyId,
+    search: doseSearch.trim() || undefined,
+    page: dosePage,
+    limit: doseLimit,
+  });
+  const [seedDoses, { isLoading: isSeedingDoses }] = useSeedDefaultDosageRulesMutation();
+  const [createDose, { isLoading: isCreatingDose }] = useCreateDosageRuleMutation();
+  const [updateDose, { isLoading: isUpdatingDose }] = useUpdateDosageRuleMutation();
+  const [deleteDose, { isLoading: isDeletingDose }] = useDeleteDosageRuleMutation();
+  const doses = doseResponse?.data || [];
+  const dosePagination = doseResponse?.pagination || { total: 0, page: 1, limit: 10, totalPages: 1 };
 
   // =========================================================================
   // TAB 1: UNITS CRUD + PAGINATION STATE
@@ -618,6 +650,28 @@ export const ProductSettingsPage: React.FC = () => {
               }`}
             >
               {rackPagination.total}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('dosage')}
+            className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
+              activeTab === 'dosage'
+                ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/20'
+                : 'text-slate-600 hover:text-dark hover:bg-slate-50'
+            }`}
+          >
+            <Utensils className="h-4 w-4" />
+            <span>Dosage Rules</span>
+            <span
+              className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
+                activeTab === 'dosage'
+                  ? 'bg-emerald-700 text-emerald-100'
+                  : 'bg-emerald-100 text-emerald-800'
+              }`}
+            >
+              {dosePagination.total}
             </span>
           </button>
         </div>
@@ -1481,6 +1535,40 @@ export const ProductSettingsPage: React.FC = () => {
           onCreate={(p) => createRack({ name: p.name, zone: p.zone, description: p.secondaryValue }).unwrap()}
           onUpdate={(id, p) => updateRack({ id, data: { name: p.name, zone: p.zone, description: p.secondaryValue, isActive: p.isActive } }).unwrap()}
           onDelete={(id) => deleteRack(id).unwrap()}
+        />
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB 6: DOSAGE RULES (খাওয়ার নিয়ম)                                       */}
+      {/* ===================================================================== */}
+      {activeTab === 'dosage' && (
+        <CatalogManagerTab
+          icon={Utensils}
+          nounPlural="Dosage Rules"
+          nounSingular="Dosage Rule"
+          primaryLabel="Rule (short)"
+          primaryPlaceholder="e.g. 1+0+1, SOS, 2 tsp × 3"
+          secondaryLabel="Instruction"
+          secondaryPlaceholder="e.g. After meal, morning & night / খাবারের পরে"
+          items={doses.map((d) => ({
+            id: d.id,
+            name: d.name,
+            secondaryValue: d.instruction,
+            isActive: d.isActive,
+          }))}
+          pagination={dosePagination}
+          isLoading={isLoadingDoses}
+          isSaving={isCreatingDose || isUpdatingDose}
+          isSeeding={isSeedingDoses}
+          isDeleting={isDeletingDose}
+          search={doseSearch}
+          onSearchChange={setDoseSearch}
+          onPageChange={setDosePage}
+          onLimitChange={setDoseLimit}
+          onSeedDefaults={() => seedDoses().unwrap()}
+          onCreate={(p) => createDose({ name: p.name, instruction: p.secondaryValue }).unwrap()}
+          onUpdate={(id, p) => updateDose({ id, data: { name: p.name, instruction: p.secondaryValue, isActive: p.isActive } }).unwrap()}
+          onDelete={(id) => deleteDose(id).unwrap()}
         />
       )}
 

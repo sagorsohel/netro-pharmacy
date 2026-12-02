@@ -1,0 +1,148 @@
+import { baseApi } from './baseApi';
+
+export interface ProfitLossRow {
+  date: string; // YYYY-MM-DD (day) or YYYY-MM (month), in the user's local time
+  invoices: number;
+  gross: number;
+  discount: number;
+  revenue: number;
+  cost: number;
+  grossProfit: number; // sales − medicine cost
+  expenses: number;
+  profit: number; // net = grossProfit − expenses
+  margin: number;
+  items: ProfitLossProduct[];
+  sellers: SellerTotal[];
+  expenseList: { id: string; date: string; category: string; title: string; amount: number; documents: { url: string; name: string }[] }[];
+}
+
+export interface SellerTotal {
+  sellerId: string | null;
+  name: string;
+  invoices: number;
+  revenue: number;
+  cost: number;
+  profit: number;
+}
+
+export interface ProfitLossProduct {
+  medicineId: string | null;
+  name: string;
+  generic: string | null;
+  unit: string;
+  pieces: number;
+  buyPrice: number; // avg per piece
+  sellPrice: number; // avg per piece, after discounts
+  revenue: number;
+  cost: number;
+  profit: number;
+  estimated: boolean;
+}
+
+export interface ProfitLossReport {
+  groupBy: 'day' | 'month';
+  summary: {
+    invoices: number;
+    gross: number;
+    discount: number;
+    revenue: number;
+    cost: number;
+    grossProfit: number;
+    expenses: number;
+    expenseCount: number;
+    expenseByCategory: { category: string; total: number }[];
+    profit: number;
+    margin: number;
+    piecesSold: number;
+    profitPeriods: number;
+    lossPeriods: number;
+    bestPeriod: { date: string; profit: number } | null;
+    worstPeriod: { date: string; profit: number } | null;
+    estimatedLines: number;
+    unknownCostLines?: number;
+    totalLines: number;
+  };
+  history: ProfitLossRow[];
+  products: ProfitLossProduct[];
+  sellers: SellerTotal[];
+  topProducts: ProfitLossProduct[];
+  lossProducts: ProfitLossProduct[];
+}
+
+export interface ProfitLossParams {
+  from?: string; // ISO, local midnight
+  to?: string; // ISO, exclusive
+  groupBy?: 'day' | 'month';
+  tzOffset?: number;
+}
+
+export interface PharmacyOverview {
+  totals: {
+    sales: number;
+    salesBeforeDiscount: number;
+    discount: number;
+    invoices: number;
+    piecesSold: number;
+    cost: number;
+    grossProfit: number;
+    expenses: number;
+    expenseCount: number;
+    netProfit: number;
+    margin: number;
+    customerDue: number;
+    unknownCostLines: number;
+    cashIn: number;
+    cashOut: number;
+    cashBalance: number;
+    purchases: number;
+    purchaseEntries: number;
+    paidToSuppliers: number;
+    supplierDue: number;
+  };
+  today: { sales: number; invoices: number; grossProfit: number };
+  stock: {
+    medicines: number;
+    pieces: number;
+    valueAtCost: number;
+    valueAtSale: number;
+    lowStock: number;
+    outOfStock: number;
+    expiringSoon: number;
+    expired: number;
+  };
+  counts: { suppliers: number; staff: number; customers: number };
+  trend: { month: string; invoices: number; revenue: number; cost: number; expenses: number; profit: number }[];
+  sellers: SellerTotal[];
+  topMedicines: { medicineId: string | null; name: string; pieces: number; revenue: number; cost: number; profit: number }[];
+  recentSales: { id: string; invoiceNo: string; customerName: string; grandTotal: number; status: string; sellerName: string | null; createdAt: string }[];
+  recentPurchases: {
+    id: string;
+    medicineId: string | null;
+    medicineName: string;
+    purchaseDate: string;
+    totalAmount: number;
+    dueAmount: number;
+    createdByName: string | null;
+    supplierId: string;
+    supplierName: string | null;
+  }[];
+}
+
+export const reportApi = baseApi.injectEndpoints({
+  endpoints: (builder) => ({
+    getOverview: builder.query<{ success: boolean; data: PharmacyOverview }, void>({
+      query: () => ({ url: '/pharmacy-reports/overview', params: { tzOffset: new Date().getTimezoneOffset() } }),
+      providesTags: ['Invoices', 'Medicines', 'Expenses', 'Purchases', 'Suppliers', 'Staff', 'Customers'],
+    }),
+    getProfitLoss: builder.query<{ success: boolean; data: ProfitLossReport }, ProfitLossParams>({
+      query: (params) => ({
+        url: '/pharmacy-reports/profit-loss',
+        params: Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== '')),
+      }),
+      providesTags: ['Invoices', 'Medicines', 'Expenses'],
+    }),
+  }),
+  overrideExisting: false,
+});
+
+export const { useGetProfitLossQuery, useGetOverviewQuery } = reportApi;

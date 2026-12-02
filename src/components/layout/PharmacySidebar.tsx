@@ -13,6 +13,10 @@ import {
   SlidersHorizontal,
   Settings,
   LogOut,
+  History,
+  TrendingUp,
+  Wallet,
+  Contact,
 } from 'lucide-react';
 
 export const PharmacySidebar: React.FC = () => {
@@ -27,8 +31,12 @@ export const PharmacySidebar: React.FC = () => {
     { id: 'dashboard', path: '/dashboard', label: 'Dashboard', icon: LayoutGrid },
     { id: 'pos', path: '/pos', label: 'POS Billing Counter', icon: ShoppingCart },
     { id: 'inventory', path: '/inventory', label: 'Medicine Stock', icon: Pill },
-    { id: 'stock-in', path: '/inventory/stock-in', label: 'Stock-In Medicine', icon: PlusCircle },
+    { id: 'stock-in', path: '/inventory/stock-in', label: 'Add Medicine', icon: PlusCircle },
+    { id: 'purchases', path: '/purchases', label: 'Purchase History', icon: History },
     { id: 'invoices', path: '/invoices', label: 'Sales & Invoices', icon: Receipt },
+    { id: 'customers', path: '/customers', label: 'Customers', icon: Contact },
+    { id: 'profit-loss', path: '/profit-loss', label: 'Profit & Loss', icon: TrendingUp },
+    { id: 'expenses', path: '/expenses', label: 'Expenses', icon: Wallet },
     { id: 'suppliers', path: '/suppliers', label: 'Supplier Depots', icon: Truck },
     { id: 'product-settings', path: '/product-settings', label: 'Product Settings', icon: SlidersHorizontal },
     ...(isOwnerOrManager
@@ -44,7 +52,7 @@ export const PharmacySidebar: React.FC = () => {
 
   const isItemActive = (path: string) => {
     if (path === '/dashboard') return location.pathname === '/dashboard';
-    if (path === '/inventory') return location.pathname === '/inventory';
+    if (path === '/inventory') return location.pathname === '/inventory' || (/^\/inventory\/(?!stock-in)/.test(location.pathname));
     return location.pathname.startsWith(path);
   };
 

@@ -10,7 +10,11 @@ import {
   useGetCategoriesQuery,
   useGetGenericsQuery,
   useGetRacksQuery,
+  useGetDosageRulesQuery,
 } from '../../store/api/productCatalogApi';
+import { isValidEan13 } from '../../lib/ean13';
+import { MedicineMediaFields } from '../../components/inventory/MedicineMediaFields';
+import type { UploadedFile } from '../../store/api/uploadApi';
 import { useAppSelector } from '../../store/hooks';
 import {
   ArrowLeft,
@@ -51,6 +55,15 @@ export const EditMedicinePage: React.FC = () => {
   const categories = categoriesRes?.data || [];
   const genericsList = genericsRes?.data || [];
   const racksList = racksRes?.data || [];
+  const { data: dosageRes } = useGetDosageRulesQuery({ pharmacyId, isActive: true, limit: 100 });
+  const dosageRules = dosageRes?.data || [];
+  const [sku, setSku] = useState('');
+  const [dosageRuleId, setDosageRuleId] = useState('');
+  const [dosageNote, setDosageNote] = useState('');
+  const [maxDiscount, setMaxDiscount] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
+  const [documents, setDocuments] = useState<UploadedFile[]>([]);
+  const [filesUploading, setFilesUploading] = useState(false);
 
   const [name, setName] = useState('');
   const [generic, setGeneric] = useState('');
@@ -100,13 +113,22 @@ export const EditMedicinePage: React.FC = () => {
       setBatchNo(med.batchNo || '');
       setExpiryDate(med.expiryDate || '');
       setMinThresholdPieces(Number(med.minThresholdPieces) || 100);
+      setSku(med.sku || '');
+      setPresetId(med.packingSystemId || '');
+      setDosageRuleId(med.dosageRuleId || '');
+      setDosageNote(med.dosageNote || '');
+      setImageUrl(med.imageUrl || '');
+      setDocuments(Array.isArray(med.documents) ? med.documents : []);
+      setMaxDiscount(med.maxDiscountPercent === null || med.maxDiscountPercent === undefined ? '' : String(Number(med.maxDiscountPercent)));
     }
   }, [response]);
 
   const totalPerBox = quantityPerBox * quantityPerStrip;
   const totalPieces = cartonQty * totalPerBox;
 
+  const [presetId, setPresetId] = useState('');
   const applyPreset = (preset: typeof presets[0]) => {
+    setPresetId(preset.id);
     setMainPackaging(preset.mainPackaging);
     setSubPackaging(preset.subPackaging);
     setSmallestUnit(preset.smallestUnit);
@@ -145,6 +167,20 @@ export const EditMedicinePage: React.FC = () => {
     e.preventDefault();
     if (!id) return;
     setErrorBanner(null);
+    if (filesUploading) {
+      setErrorBanner('Please wait — files are still uploading.');
+      return;
+    }
+    if (sku.trim() && !isValidEan13(sku.trim())) {
+      setErrorBanner('SKU / barcode must be a valid 13-digit EAN-13 code (or leave it empty for an automatic one).');
+      return;
+    }
+    const maxDiscNum = maxDiscount.trim() === '' ? null : Number(maxDiscount);
+    if (maxDiscNum !== null && (!Number.isFinite(maxDiscNum) || maxDiscNum < 0 || maxDiscNum > 100)) {
+      setErrorBanner('Max discount must be between 0 and 100 %.');
+      return;
+    }
+    const rule = dosageRules.find((r) => r.id === dosageRuleId);
 
     try {
       await updateMedicine({
@@ -171,10 +207,19 @@ export const EditMedicinePage: React.FC = () => {
           batchNo: batchNo.trim(),
           expiryDate,
           minThresholdPieces,
+          packingSystemId: presetId || undefined,
+          sku: sku.trim() || undefined,
+          dosageRuleId: rule ? rule.id : '',
+          dosageRule: rule ? rule.name : '',
+          dosageInstruction: rule ? rule.instruction || '' : '',
+          dosageNote: dosageNote.trim(),
+          maxDiscountPercent: maxDiscNum,
+          imageUrl: imageUrl || null,
+          documents,
         },
       }).unwrap();
 
-      navigate('/inventory');
+      navigate(`/inventory/${id}`);
     } catch (err: any) {
       setErrorBanner(err?.data?.message || 'Failed to update medicine details.');
     }
@@ -364,21 +409,26 @@ export const EditMedicinePage: React.FC = () => {
                       Manage in Product Settings →
                     </Link>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {presets.map((preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => applyPreset(preset)}
-                        className="text-[11px] px-3 py-1.5 rounded-xl font-medium border bg-white text-slate-700 border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/50 transition-all cursor-pointer flex items-center gap-1.5"
-                      >
-                        <span>{preset.name}</span>
-                        <span className="text-[10px] px-1.5 py-0.2 rounded-md font-mono bg-slate-100 text-slate-600">
-                          {preset.boxesPerCarton || 1}×{preset.quantityPerBox}×{preset.quantityPerStrip}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
+                  <Select
+                    value={presetId || '__custom__'}
+                    onValueChange={(v) => {
+                      const preset = presets.find((p) => p.id === v);
+                      if (preset) applyPreset(preset);
+                      else setPresetId('');
+                    }}
+                  >
+                    <SelectTrigger className="h-10 bg-white">
+                      <SelectValue placeholder="Choose packing system" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {presets.map((preset) => (
+                        <SelectItem key={preset.id} value={preset.id}>
+                          {preset.name} · {preset.boxesPerCarton || 1}×{preset.quantityPerBox}×{preset.quantityPerStrip}
+                        </SelectItem>
+                      ))}
+                      <SelectItem value="__custom__">Custom — keep current sizes</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
               )}
 
@@ -551,6 +601,77 @@ export const EditMedicinePage: React.FC = () => {
               </div>
             </div>
 
+            {/* Photo & documents */}
+            <div className="space-y-4 pt-2">
+              <h3 className="text-xs font-black text-dark uppercase tracking-wider">Photo & documents (optional)</h3>
+              <MedicineMediaFields
+                imageUrl={imageUrl}
+                onImageChange={setImageUrl}
+                documents={documents}
+                onDocumentsChange={setDocuments}
+                onUploadingChange={setFilesUploading}
+              />
+            </div>
+
+            {/* Barcode & dosage rule */}
+            <div className="space-y-4 pt-2">
+              <h3 className="text-xs font-black text-dark uppercase tracking-wider">Discount limit, barcode & how to take (খাওয়ার নিয়ম)</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-700">Max discount at sale (%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    value={maxDiscount}
+                    onChange={(e) => setMaxDiscount(e.target.value)}
+                    placeholder="No limit"
+                    className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-700">SKU / Barcode (13 digits)</label>
+                  <input
+                    value={sku}
+                    onChange={(e) => setSku(e.target.value.replace(/\D/g, '').slice(0, 13))}
+                    inputMode="numeric"
+                    placeholder="Auto if empty"
+                    className={`w-full h-9.5 px-3 rounded-xl border text-xs font-mono tracking-widest ${
+                      sku && !isValidEan13(sku) ? 'border-rose-300' : 'border-slate-200'
+                    }`}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-700">Dosage rule</label>
+                  <Select value={dosageRuleId || '__none__'} onValueChange={(v) => setDosageRuleId(v === '__none__' ? '' : v)}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="None" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">None</SelectItem>
+                      {dosageRules.map((r) => (
+                        <SelectItem key={r.id} value={r.id}>
+                          {r.name}
+                          {r.instruction ? ` — ${r.instruction}` : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-700">Extra note</label>
+                  <input
+                    value={dosageNote}
+                    onChange={(e) => setDosageNote(e.target.value)}
+                    maxLength={500}
+                    placeholder="e.g. ভরা পেটে খাবেন"
+                    className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+
             <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
               <button
                 type="button"
@@ -561,7 +682,7 @@ export const EditMedicinePage: React.FC = () => {
               </button>
               <button
                 type="submit"
-                disabled={isUpdating}
+                disabled={isUpdating || filesUploading}
                 className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {isUpdating ? (

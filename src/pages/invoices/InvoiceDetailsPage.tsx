@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { roleLabel } from '../../store/api/sellerApi';
 import { useGetPharmacyInvoiceByIdQuery } from '../../store/api/invoiceApi';
 import { useAppSelector } from '../../store/hooks';
 import {
@@ -36,14 +37,13 @@ export const InvoiceDetailsPage: React.FC = () => {
   const grandTotalNum = parseFloat(String(invoice?.grandTotal || 0));
   const subtotalNum = parseFloat(String(invoice?.subtotal || grandTotalNum));
   const discountNum = parseFloat(String(invoice?.discountAmount || 0));
+  // older sales may not have paid / due saved (null)
   const paidNum =
-    invoice?.paidAmount !== undefined && invoice?.paidAmount !== ''
+    invoice?.paidAmount !== undefined && invoice?.paidAmount !== null && invoice?.paidAmount !== ''
       ? parseFloat(String(invoice.paidAmount))
-      : invoice?.status === 'Partial'
-      ? Math.max(0, grandTotalNum / 2)
       : grandTotalNum;
   const dueNum =
-    invoice?.dueAmount !== undefined
+    invoice?.dueAmount !== undefined && invoice?.dueAmount !== null && invoice?.dueAmount !== ''
       ? parseFloat(String(invoice.dueAmount))
       : Math.max(0, grandTotalNum - paidNum);
 
@@ -158,6 +158,19 @@ export const InvoiceDetailsPage: React.FC = () => {
                 <span className="text-slate-500 font-medium">Payment Method:</span>
                 <span className="font-semibold text-slate-900">{paymentMethod}</span>
               </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500 font-medium">Sold By:</span>
+                <span className="font-bold text-slate-900 text-right">
+                  {invoice.sellerName || '—'}
+                  {invoice.sellerRole && <span className="font-medium text-slate-400"> · {roleLabel(invoice.sellerRole)}</span>}
+                </span>
+              </div>
+              {invoice.createdByName && invoice.createdByName !== invoice.sellerName && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500 font-medium">Entered By:</span>
+                  <span className="font-semibold text-slate-700">{invoice.createdByName}</span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span className="text-slate-500 font-medium">Payment Status:</span>
                 <span className={`font-bold ${dueNum > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>

@@ -332,7 +332,8 @@ export const SuppliersPage: React.FC = () => {
             setLimit(lim);
             setPage(1);
           }}
-          limits={[10, 20, 50]}
+          limits={[5, 10, 20, 50]}
+          alwaysShowPages
         />
       </div>
 

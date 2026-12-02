@@ -7,18 +7,25 @@ import {
   ShoppingCart,
   Phone,
   Eye,
+  UserRound,
 } from 'lucide-react';
 import { Pagination } from '../../components/common/Pagination';
+import { useGetSellersQuery, roleLabel } from '../../store/api/sellerApi';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 
 export const InvoicesPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [sellerFilter, setSellerFilter] = useState('all');
+  const { data: sellersRes } = useGetSellersQuery();
+  const sellers = sellersRes?.data || [];
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(12);
 
   const { data: response, isLoading } = useGetPharmacyInvoicesQuery({
     search: search.trim() || undefined,
     status: statusFilter !== 'all' ? statusFilter : undefined,
+    sellerId: sellerFilter !== 'all' ? sellerFilter : undefined,
     page,
     limit,
   });
@@ -65,12 +72,31 @@ export const InvoicesPage: React.FC = () => {
               setSearch(e.target.value);
               setPage(1);
             }}
-            placeholder="Search by invoice #, customer name or phone..."
+            placeholder="Search invoice #, customer, phone or seller..."
             className="w-full h-9 pl-9 pr-4 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white"
           />
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            value={sellerFilter}
+            onValueChange={(v) => {
+              setSellerFilter(v);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="w-48 h-9 bg-slate-50">
+              <SelectValue placeholder="All sellers" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All sellers</SelectItem>
+              {sellers.map((sl) => (
+                <SelectItem key={sl.id} value={sl.id}>
+                  {sl.name} · {roleLabel(sl.role)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           {(['all', 'Paid', 'Due'] as const).map((st) => (
             <button
               key={st}
@@ -109,6 +135,7 @@ export const InvoicesPage: React.FC = () => {
                 <tr>
                   <th className="py-3 px-4">Invoice #</th>
                   <th className="py-3 px-4">Customer Details</th>
+                  <th className="py-3 px-4">Seller</th>
                   <th className="py-3 px-4 text-center">Items Sold</th>
                   <th className="py-3 px-4 text-right">Subtotal</th>
                   <th className="py-3 px-4 text-right">Grand Total</th>
@@ -134,11 +161,36 @@ export const InvoicesPage: React.FC = () => {
 
                     {/* Customer */}
                     <td className="py-3 px-4">
-                      <div className="font-bold text-dark">{inv.customerName}</div>
+                      {inv.customerId ? (
+                        <Link to={`/customers/${inv.customerId}`} className="font-bold text-dark hover:text-emerald-700 hover:underline">
+                          {inv.customerName}
+                        </Link>
+                      ) : (
+                        <div className="font-bold text-dark">{inv.customerName}</div>
+                      )}
                       <div className="text-[11px] text-slate-500 font-mono flex items-center gap-1">
                         <Phone className="h-3 w-3 text-slate-400" />
                         <span>{inv.phone}</span>
                       </div>
+                    </td>
+
+                    {/* Seller */}
+                    <td className="py-3 px-4">
+                      {inv.sellerName ? (
+                        <div className="flex items-center gap-1.5">
+                          <span className="h-6 w-6 rounded-full bg-emerald-50 text-emerald-700 flex items-center justify-center text-[10px] font-black shrink-0">
+                            {inv.sellerName.slice(0, 1).toUpperCase()}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="font-semibold text-dark truncate max-w-[130px]">{inv.sellerName}</div>
+                            {inv.sellerRole && <div className="text-[10px] text-slate-400">{roleLabel(inv.sellerRole)}</div>}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-slate-300 inline-flex items-center gap-1">
+                          <UserRound className="h-3 w-3" /> —
+                        </span>
+                      )}
                     </td>
 
                     {/* Items Sold */}
@@ -154,6 +206,9 @@ export const InvoicesPage: React.FC = () => {
                     {/* Grand Total */}
                     <td className="py-3 px-4 text-right font-mono font-black text-dark text-xs">
                       ৳{Number(inv.grandTotal).toFixed(2)}
+                      {Number(inv.dueAmount || 0) > 0 && (
+                        <div className="text-[10px] font-bold text-rose-600">due ৳{Number(inv.dueAmount).toFixed(2)}</div>
+                      )}
                     </td>
 
                     {/* Status */}

@@ -1,5 +1,8 @@
 import logoUrl from '../assets/logo.png';
 
+const escapeSlipText = (v?: string | null) =>
+  (v || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
+
 export interface PrintPharmacyInvoiceData {
   id?: string;
   invoiceNo: string;
@@ -15,6 +18,7 @@ export interface PrintPharmacyInvoiceData {
   status?: string;
   paymentMethod?: string | null;
   createdAt?: string | Date;
+  sellerName?: string | null;
   items: Array<{
     name: string;
     generic?: string;
@@ -415,6 +419,10 @@ export const printPharmacySlip = (
               <span class="info-val">${paymentMethod}</span>
             </div>
             <div class="info-row">
+              <span class="info-label">Sold By:</span>
+              <span class="info-val">${escapeSlipText(invoice.sellerName) || '—'}</span>
+            </div>
+            <div class="info-row">
               <span class="info-label">Payment Status:</span>
               <span class="info-val" style="color: ${dueNum > 0 ? '#e11d48' : '#166534'};">${paymentStatus}</span>
             </div>
@@ -473,7 +481,7 @@ export const printPharmacySlip = (
         <div class="signatures">
           <div>
             <div class="signature-line"></div>
-            <p class="signature-title">Dispenser / Pharmacist / Cashier</p>
+            <p class="signature-title">${invoice.sellerName ? `Sold by: ${escapeSlipText(invoice.sellerName)}` : 'Dispenser / Pharmacist / Cashier'}</p>
             <p class="signature-sub">${pharmacy?.name || 'Netro Adhunik Eye Hospital Pharmacy'}</p>
           </div>
           <div>

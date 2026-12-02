@@ -39,6 +39,8 @@ export interface SupplierPurchaseItem {
   dueAmount: string | number;
   paymentMethod: string;
   notes?: string | null;
+  /** staff member who entered this purchase */
+  createdByName?: string | null;
   createdAt?: string;
 }
 

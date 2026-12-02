@@ -17,6 +17,105 @@ export interface PharmacyCustomer {
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
+  // from their invoices (list endpoint)
+  invoices?: number;
+  bought?: number;
+  paid?: number;
+  due?: number;
+  lastPurchaseAt?: string | null;
+}
+
+export interface CustomerSaleItem {
+  medicineId: string | null;
+  name: string;
+  generic: string | null;
+  unitType: string;
+  quantity: number;
+  unitPrice: number;
+  totalPrice: number;
+}
+
+export interface CustomerSale {
+  id: string;
+  invoiceNo: string;
+  createdAt: string;
+  total: number;
+  discount: number;
+  paidAtCounter: number;
+  dueTaken: number;
+  paid: number;
+  due: number;
+  dueRecorded: boolean;
+  status: string;
+  paymentMethod: string | null;
+  sellerName: string | null;
+  items: CustomerSaleItem[];
+}
+
+export interface CustomerPayment {
+  id: string;
+  receiptNo: string;
+  paymentDate: string;
+  amount: string | number;
+  paymentMethod: string | null;
+  note: string | null;
+  allocations: { invoiceId: string; invoiceNo: string; amount: number; dueBefore?: number; dueAfter?: number }[];
+  createdByName: string | null;
+  createdAt: string;
+}
+
+export type CustomerTimelineEvent =
+  | {
+      type: 'SALE';
+      date: string;
+      invoiceId: string;
+      invoiceNo: string;
+      total: number;
+      paid: number;
+      dueAdded: number;
+      itemsCount: number;
+      sellerName: string | null;
+      balance: number;
+    }
+  | {
+      type: 'PAYMENT';
+      date: string;
+      paymentDate: string;
+      receiptNo: string;
+      amount: number;
+      paymentMethod: string | null;
+      note: string | null;
+      allocations: { invoiceId: string; invoiceNo: string; amount: number }[];
+      createdByName: string | null;
+      balance: number;
+    };
+
+export interface CustomerHistory {
+  customer: PharmacyCustomer;
+  summary: {
+    invoices: number;
+    bought: number;
+    paid: number;
+    due: number;
+    dueTakenTotal: number;
+    settledTotal: number;
+    payments: number;
+    firstPurchaseAt: string | null;
+    lastPurchaseAt: string | null;
+    unrecordedDueInvoices: number;
+  };
+  sales: CustomerSale[];
+  payments: CustomerPayment[];
+  timeline: CustomerTimelineEvent[];
+  favourites: { medicineId: string | null; name: string; times: number; amount: number }[];
+}
+
+export interface SettleDuePayload {
+  amount: number;
+  paymentMethod?: string;
+  note?: string;
+  paymentDate?: string;
+  invoiceId?: string;
 }
 
 export interface CustomerListResponse {
@@ -28,6 +127,7 @@ export interface CustomerListResponse {
     limit: number;
     totalPages: number;
   };
+  summary?: { customers: number; withDue: number; totalDue: number; totalBought: number };
 }
 
 export interface CreateCustomerPayload {
@@ -45,13 +145,26 @@ export const customerApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getPharmacyCustomers: builder.query<
       CustomerListResponse,
-      { search?: string; isActive?: boolean; page?: number; limit?: number } | void
+      { search?: string; isActive?: boolean; page?: number; limit?: number; hasDue?: boolean; sort?: 'due' | 'bought' | 'recent' | 'name' | 'newest' } | void
     >({
       query: (params) => ({
         url: '/pharmacy-customers',
         params: params || undefined,
       }),
-      providesTags: ['Customers'],
+      providesTags: ['Customers', 'Invoices'],
+    }),
+
+    getCustomerHistory: builder.query<{ success: boolean; data: CustomerHistory }, string>({
+      query: (id) => `/pharmacy-customers/${id}/history`,
+      providesTags: ['Customers', 'Invoices'],
+    }),
+
+    settleCustomerDue: builder.mutation<
+      { success: boolean; message: string; data: { payment: CustomerPayment; dueLeft: number } },
+      { id: string; data: SettleDuePayload }
+    >({
+      query: ({ id, data }) => ({ url: `/pharmacy-customers/${id}/payments`, method: 'POST', body: data }),
+      invalidatesTags: ['Customers', 'Invoices', 'Stats'],
     }),
 
     getPharmacyCustomerById: builder.query<{ success: boolean; data: PharmacyCustomer }, string>({
@@ -90,5 +203,7 @@ export const {
   useGetPharmacyCustomerByIdQuery,
   useCreatePharmacyCustomerMutation,
   useUpdatePharmacyCustomerMutation,
+  useGetCustomerHistoryQuery,
+  useSettleCustomerDueMutation,
 } = customerApi;
 

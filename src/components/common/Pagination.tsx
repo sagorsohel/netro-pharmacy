@@ -18,6 +18,8 @@ export interface PaginationProps {
   onLimitChange?: (limit: number) => void;
   limits?: number[];
   className?: string;
+  /** keep the page buttons visible even when everything fits on one page */
+  alwaysShowPages?: boolean;
 }
 
 /**
@@ -34,10 +36,11 @@ export const Pagination: React.FC<PaginationProps> = ({
   onLimitChange,
   limits = [5, 10, 20, 50],
   className = '',
+  alwaysShowPages = true,
 }) => {
   const safeTotalPages = Math.max(1, totalPages || 1);
 
-  if (totalItems === 0 || (totalItems === undefined && safeTotalPages <= 1)) {
+  if (totalItems === 0 || (!alwaysShowPages && safeTotalPages <= 1)) {
     return null;
   }
 
@@ -106,7 +109,7 @@ export const Pagination: React.FC<PaginationProps> = ({
               value={String(itemsPerPage)}
               onValueChange={(val) => onLimitChange(Number(val))}
             >
-              <SelectTrigger className="w-24 h-8 bg-white text-[11px] font-bold">
+              <SelectTrigger className="w-28 h-8 bg-white text-[11px] font-bold">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -122,7 +125,7 @@ export const Pagination: React.FC<PaginationProps> = ({
       </div>
 
       {/* Right: Prev | 1 2 3 4 ... 78 | Next */}
-      {safeTotalPages > 1 && (
+      {(safeTotalPages > 1 || alwaysShowPages) && (
         <div className="flex items-center gap-1 bg-white p-1 rounded-2xl border border-slate-200/80 shadow-2xs">
           {/* Previous Button */}
           <button

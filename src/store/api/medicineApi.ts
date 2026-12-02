@@ -1,5 +1,12 @@
 import { baseApi } from './baseApi';
 
+export interface MedicineDocument {
+  url: string;
+  name: string;
+  size?: number | null;
+  mimetype?: string | null;
+}
+
 export interface Medicine {
   id: string;
   name: string;
@@ -28,7 +35,61 @@ export interface Medicine {
   supplier: string;
   purchasePricePerBox?: string | number;
   branch: string;
+  /** 13-digit EAN-13 code — also the barcode */
+  sku?: string | null;
+  dosageRuleId?: string | null;
+  dosageRule?: string | null;
+  dosageInstruction?: string | null;
+  dosageNote?: string | null;
+  /** Highest discount % the POS may give; null = no limit */
+  maxDiscountPercent?: string | number | null;
+  imageUrl?: string | null;
+  documents?: MedicineDocument[] | null;
   createdAt?: string;
+}
+
+export interface MedicinePurchase {
+  id: string;
+  supplierId: string;
+  supplierName?: string | null;
+  supplierPhone?: string | null;
+  medicineName: string;
+  batchNo?: string | null;
+  purchaseDate: string;
+  voucherNo: string;
+  boxQty: number;
+  quantityPerBox: number;
+  quantityPerStrip: number;
+  totalPieces: number;
+  mainPackaging: string;
+  smallestUnit: string;
+  purchasePricePerBox: string | number;
+  totalAmount: string | number;
+  paidAmount: string | number;
+  dueAmount: string | number;
+  paymentMethod: string;
+  notes?: string | null;
+  createdByName?: string | null;
+  createdAt?: string;
+}
+
+export interface MedicineDetail extends Medicine {
+  purchases: MedicinePurchase[];
+}
+
+export interface RestockPayload {
+  unitType: 'box' | 'strip' | 'piece';
+  quantity: number;
+  supplierId: string;
+  /** new buying price per box; omit to keep the previous price */
+  purchasePricePerBox?: number;
+  totalAmount?: number;
+  paidAmount?: number;
+  paymentMethod?: string;
+  purchaseDate?: string;
+  batchNo?: string;
+  expiryDate?: string;
+  notes?: string;
 }
 
 export interface CreateMedicinePayload {
@@ -66,6 +127,15 @@ export interface CreateMedicinePayload {
   recordPurchase?: boolean;
   restockBoxes?: number;
   branch?: string;
+  /** leave empty for an auto 13-digit code, or the manufacturer's 13-digit barcode */
+  sku?: string;
+  dosageRuleId?: string;
+  dosageRule?: string;
+  dosageInstruction?: string;
+  dosageNote?: string;
+  maxDiscountPercent?: number | string | null;
+  imageUrl?: string | null;
+  documents?: MedicineDocument[];
 }
 
 export interface MedicineListResponse {
@@ -92,7 +162,15 @@ export const medicineApi = baseApi.injectEndpoints({
       providesTags: ['Medicines'],
     }),
 
-    getMedicineById: builder.query<{ success: boolean; data: Medicine }, string>({
+    restockMedicine: builder.mutation<
+      { success: boolean; message: string; data: Medicine },
+      { id: string; data: RestockPayload }
+    >({
+      query: ({ id, data }) => ({ url: `/medicines/${id}/restock`, method: 'POST', body: data }),
+      invalidatesTags: (_res, _err, { id }) => ['Medicines', { type: 'Medicines', id }, 'Purchases', 'Suppliers'],
+    }),
+
+    getMedicineById: builder.query<{ success: boolean; data: MedicineDetail }, string>({
       query: (id) => `/medicines/${id}`,
       providesTags: (_res, _err, id) => [{ type: 'Medicines', id }],
     }),
@@ -103,7 +181,17 @@ export const medicineApi = baseApi.injectEndpoints({
         method: 'POST',
         body,
       }),
-      invalidatesTags: ['Medicines', 'Suppliers'],
+      invalidatesTags: ['Medicines', 'Suppliers', 'Purchases'],
+    }),
+
+    /** Preview of the next auto SKU (the real one is assigned on save) */
+    getNextSku: builder.query<{ success: boolean; data: { sku: string } }, void>({
+      query: () => '/medicines/sku/next',
+      providesTags: ['Medicines'],
+    }),
+
+    getMedicineBySku: builder.query<{ success: boolean; data: Medicine }, string>({
+      query: (sku) => `/medicines/sku/${encodeURIComponent(sku)}`,
     }),
 
     updateMedicine: builder.mutation<{ success: boolean; message: string; data: Medicine }, { id: string; data: Partial<CreateMedicinePayload> }>({
@@ -112,7 +200,7 @@ export const medicineApi = baseApi.injectEndpoints({
         method: 'PUT',
         body: data,
       }),
-      invalidatesTags: (_res, _err, { id }) => ['Medicines', 'Suppliers', { type: 'Medicines', id }],
+      invalidatesTags: (_res, _err, { id }) => ['Medicines', 'Suppliers', 'Purchases', { type: 'Medicines', id }],
     }),
 
     deleteMedicine: builder.mutation<{ success: boolean; message: string }, string>({
@@ -132,5 +220,8 @@ export const {
   useCreateMedicineMutation,
   useUpdateMedicineMutation,
   useDeleteMedicineMutation,
+  useRestockMedicineMutation,
+  useGetNextSkuQuery,
+  useLazyGetMedicineBySkuQuery,
 } = medicineApi;
 

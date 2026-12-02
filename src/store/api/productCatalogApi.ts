@@ -28,6 +28,15 @@ export interface PharmacyRack {
   createdAt?: string;
 }
 
+export interface PharmacyDosageRule {
+  id: string;
+  pharmacyId: number;
+  name: string; // e.g. "1+0+1"
+  instruction?: string | null; // e.g. "After meal"
+  isActive: boolean;
+  createdAt?: string;
+}
+
 export interface PaginatedCatalogResponse<T> {
   success: boolean;
   data: T[];
@@ -132,6 +141,34 @@ export const productCatalogApi = baseApi.injectEndpoints({
       query: (id) => ({ url: `/pharmacy-racks/${id}`, method: 'DELETE' }),
       invalidatesTags: ['Racks'],
     }),
+
+    // Dosage Rules ("medicine khawar niyom")
+    getDosageRules: builder.query<PaginatedCatalogResponse<PharmacyDosageRule>, CatalogQueryParams | void>({
+      query: (params) => ({ url: '/pharmacy-dosage-rules', params: params || undefined }),
+      providesTags: ['DosageRules'],
+    }),
+    seedDefaultDosageRules: builder.mutation<{ success: boolean; message: string }, void>({
+      query: () => ({ url: '/pharmacy-dosage-rules/seed-defaults', method: 'POST' }),
+      invalidatesTags: ['DosageRules'],
+    }),
+    createDosageRule: builder.mutation<
+      { success: boolean; message: string; data: PharmacyDosageRule },
+      { name: string; instruction?: string; isActive?: boolean }
+    >({
+      query: (body) => ({ url: '/pharmacy-dosage-rules', method: 'POST', body }),
+      invalidatesTags: ['DosageRules'],
+    }),
+    updateDosageRule: builder.mutation<
+      { success: boolean; message: string; data: PharmacyDosageRule },
+      { id: string; data: { name?: string; instruction?: string; isActive?: boolean } }
+    >({
+      query: ({ id, data }) => ({ url: `/pharmacy-dosage-rules/${id}`, method: 'PUT', body: data }),
+      invalidatesTags: ['DosageRules'],
+    }),
+    deleteDosageRule: builder.mutation<{ success: boolean; message: string }, string>({
+      query: (id) => ({ url: `/pharmacy-dosage-rules/${id}`, method: 'DELETE' }),
+      invalidatesTags: ['DosageRules'],
+    }),
   }),
   overrideExisting: true,
 });
@@ -152,4 +189,9 @@ export const {
   useCreateRackMutation,
   useUpdateRackMutation,
   useDeleteRackMutation,
+  useGetDosageRulesQuery,
+  useSeedDefaultDosageRulesMutation,
+  useCreateDosageRuleMutation,
+  useUpdateDosageRuleMutation,
+  useDeleteDosageRuleMutation,
 } = productCatalogApi;

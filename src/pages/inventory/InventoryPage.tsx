@@ -15,6 +15,10 @@ import {
   Trash2,
   Calendar,
   MapPin,
+  Eye,
+  Barcode,
+  PackagePlus,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   Select,
@@ -25,6 +29,8 @@ import {
 } from '../../components/ui/select';
 import { Pagination } from '../../components/common/Pagination';
 import { DeleteConfirmModal } from '../../components/common/DeleteConfirmModal';
+import { RestockModal } from '../../components/inventory/RestockModal';
+import type { Medicine } from '../../store/api/medicineApi';
 
 export const InventoryPage: React.FC = () => {
   const { pharmacy } = useAppSelector((state) => state.auth);
@@ -36,6 +42,12 @@ export const InventoryPage: React.FC = () => {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(12);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+  const [restockTarget, setRestockTarget] = useState<Medicine | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(null), 3500);
+  };
 
   const { data: categoriesRes } = useGetCategoriesQuery({ pharmacyId, isActive: true, limit: 100 });
   const categories = categoriesRes?.data || [];
@@ -106,7 +118,7 @@ export const InventoryPage: React.FC = () => {
               setSearch(e.target.value);
               setPage(1);
             }}
-            placeholder="Search brand, generic name, batch or supplier..."
+            placeholder="Search brand, generic, batch, supplier or scan barcode..."
             className="w-full h-9 pl-9 pr-4 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white"
           />
         </div>
@@ -187,8 +199,17 @@ export const InventoryPage: React.FC = () => {
                     <tr key={med.id} className="hover:bg-slate-50/60 transition-colors">
                       {/* Name & Generic */}
                       <td className="py-3 px-4">
-                        <div className="font-bold text-dark text-xs">{med.name}</div>
+                        <Link to={`/inventory/${med.id}`} className="font-bold text-dark text-xs hover:text-primary hover:underline inline-flex items-center gap-2">
+                          {med.imageUrl && <img src={med.imageUrl} alt="" className="h-7 w-7 rounded-lg object-cover border border-slate-100 shrink-0" />}
+                          {med.name}
+                        </Link>
                         <div className="text-[11px] text-slate-400">{med.generic}</div>
+                        {med.sku && (
+                          <div className="text-[10px] text-slate-400 font-mono inline-flex items-center gap-1 mt-0.5">
+                            <Barcode className="h-3 w-3" />
+                            {med.sku}
+                          </div>
+                        )}
                         <div className="flex items-center gap-1.5 flex-wrap mt-1">
                           <span className="text-[9px] font-semibold px-2 py-0.2 rounded-full bg-slate-100 text-slate-600 border border-slate-200 inline-block">
                             {med.category}
@@ -266,6 +287,21 @@ export const InventoryPage: React.FC = () => {
                       {/* Actions */}
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setRestockTarget(med)}
+                            title="Add stock"
+                            className="h-8 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center gap-1 text-[11px] font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                          >
+                            <PackagePlus className="h-3.5 w-3.5" /> Add stock
+                          </button>
+                          <Link
+                            to={`/inventory/${med.id}`}
+                            title="Details"
+                            className="h-8 px-2.5 rounded-xl border border-slate-200 hover:bg-white text-slate-600 hover:text-emerald-700 inline-flex items-center gap-1 text-[11px] font-semibold transition-colors cursor-pointer"
+                          >
+                            <Eye className="h-3.5 w-3.5" /> Details
+                          </Link>
                           <Link
                             to={`/inventory/edit/${med.id}`}
                             title="Edit Stock & Pricing"
@@ -304,8 +340,17 @@ export const InventoryPage: React.FC = () => {
             setPage(1);
           }}
           limits={[12, 20, 50]}
+          alwaysShowPages
         />
       </div>
+
+      <RestockModal medicine={restockTarget} onClose={() => setRestockTarget(null)} onDone={showToast} />
+
+      {toast && (
+        <div className="fixed bottom-6 right-6 z-50 px-4 py-3 rounded-2xl bg-dark text-white text-xs font-semibold shadow-xl flex items-center gap-2">
+          <CheckCircle2 className="h-4 w-4 text-emerald-400" /> {toast}
+        </div>
+      )}
 
       <DeleteConfirmModal
         isOpen={Boolean(deleteTarget)}

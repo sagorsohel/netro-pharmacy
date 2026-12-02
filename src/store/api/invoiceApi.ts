@@ -30,6 +30,14 @@ export interface PharmacyInvoice {
   whatsappSent?: boolean;
   smsSent?: boolean;
   items: InvoiceItem[];
+  /** staff member who sold it (chosen at the POS) */
+  sellerId?: string | null;
+  sellerName?: string | null;
+  sellerRole?: string | null;
+  /** who was logged in when it was saved */
+  createdById?: string | null;
+  createdByName?: string | null;
+  customerId?: string | null;
   createdAt: string;
 }
 
@@ -50,6 +58,9 @@ export interface CreateInvoicePayload {
   whatsappSent?: boolean;
   smsSent?: boolean;
   items: InvoiceItem[];
+  sellerId?: string;
+  pharmacyId?: number;
+  customerId?: string;
 }
 
 export interface InvoiceListResponse {
@@ -67,7 +78,7 @@ export const invoiceApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getPharmacyInvoices: builder.query<
       InvoiceListResponse,
-      { page?: number; limit?: number; search?: string; status?: string } | void
+      { page?: number; limit?: number; search?: string; status?: string; sellerId?: string } | void
     >({
       query: (params) => ({
         url: '/pharmacy-invoices',
@@ -90,7 +101,7 @@ export const invoiceApi = baseApi.injectEndpoints({
         method: 'POST',
         body,
       }),
-      invalidatesTags: ['Invoices', 'Medicines', 'Stats'],
+      invalidatesTags: ['Invoices', 'Medicines', 'Stats', 'Customers'],
     }),
   }),
   overrideExisting: true,

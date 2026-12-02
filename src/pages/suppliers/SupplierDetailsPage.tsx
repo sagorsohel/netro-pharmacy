@@ -36,6 +36,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../components/ui/select';
+import { Pagination } from '../../components/common/Pagination';
 
 export const SupplierDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -47,6 +48,10 @@ export const SupplierDetailsPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'vouchers' | 'payments'>('vouchers');
   const [dateFilter, setDateFilter] = useState('');
   const [expandedDate, setExpandedDate] = useState<string | null>(null);
+  const [voucherPage, setVoucherPage] = useState(1);
+  const [voucherLimit, setVoucherLimit] = useState(5);
+  const [paymentPage, setPaymentPage] = useState(1);
+  const [paymentLimit, setPaymentLimit] = useState(10);
 
   // Inline Payment Section State (No Modals!)
   const [showPaymentForm, setShowPaymentForm] = useState(false);
@@ -65,6 +70,20 @@ export const SupplierDetailsPage: React.FC = () => {
   const filteredVouchers = dateFilter
     ? dailyVouchers.filter((v) => v.date === dateFilter)
     : dailyVouchers;
+
+  const voucherTotalPages = Math.max(1, Math.ceil(filteredVouchers.length / voucherLimit));
+  const safeVoucherPage = Math.min(voucherPage, voucherTotalPages);
+  const paginatedVouchers = filteredVouchers.slice(
+    (safeVoucherPage - 1) * voucherLimit,
+    safeVoucherPage * voucherLimit
+  );
+
+  const paymentTotalPages = Math.max(1, Math.ceil(payments.length / paymentLimit));
+  const safePaymentPage = Math.min(paymentPage, paymentTotalPages);
+  const paginatedPayments = payments.slice(
+    (safePaymentPage - 1) * paymentLimit,
+    safePaymentPage * paymentLimit
+  );
 
   const openPayDuePanel = (amountToPay?: number, forDate?: string) => {
     const defaultVal = amountToPay !== undefined ? amountToPay : summary?.totalDue || 0;
@@ -476,13 +495,19 @@ export const SupplierDetailsPage: React.FC = () => {
                 <input
                   type="date"
                   value={dateFilter}
-                  onChange={(e) => setDateFilter(e.target.value)}
+                  onChange={(e) => {
+                    setDateFilter(e.target.value);
+                    setVoucherPage(1);
+                  }}
                   className="h-9 px-3 rounded-xl bg-white border border-slate-200 text-xs"
                 />
                 {dateFilter && (
                   <button
                     type="button"
-                    onClick={() => setDateFilter('')}
+                    onClick={() => {
+                      setDateFilter('');
+                      setVoucherPage(1);
+                    }}
                     className="text-xs font-bold text-emerald-700 hover:underline cursor-pointer"
                   >
                     Clear
@@ -511,7 +536,8 @@ export const SupplierDetailsPage: React.FC = () => {
                   </Link>
                 </div>
               ) : (
-                filteredVouchers.map((voucher, idx) => {
+                <>
+                  {paginatedVouchers.map((voucher, idx) => {
                   const isExpanded = expandedDate === null ? idx === 0 : expandedDate === voucher.date;
                   return (
                     <div
@@ -636,6 +662,7 @@ export const SupplierDetailsPage: React.FC = () => {
                                       <div className="text-[10px] text-slate-400">
                                         {item.generic || ''}{item.batchNo ? ` • Batch: ${item.batchNo}` : ''}
                                       </div>
+                                      {item.createdByName && <div className="text-[10px] text-slate-500">bought by {item.createdByName}</div>}
                                     </td>
                                     <td className="py-2.5 px-4 font-mono text-[11px] text-slate-600">
                                       <span className="font-bold text-dark">
@@ -670,7 +697,24 @@ export const SupplierDetailsPage: React.FC = () => {
                       )}
                     </div>
                   );
-                })
+                })}
+                  <div className="bg-white rounded-3xl border border-slate-100 overflow-hidden shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+                    <Pagination
+                      currentPage={safeVoucherPage}
+                      totalPages={voucherTotalPages}
+                      totalItems={filteredVouchers.length}
+                      itemsPerPage={voucherLimit}
+                      noun="daily vouchers"
+                      onPageChange={setVoucherPage}
+                      onLimitChange={(lim) => {
+                        setVoucherLimit(lim);
+                        setVoucherPage(1);
+                      }}
+                      limits={[5, 10, 20]}
+                      alwaysShowPages
+                    />
+                  </div>
+                </>
               )}
             </div>
           )}
@@ -700,7 +744,7 @@ export const SupplierDetailsPage: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {payments.map((pay) => (
+                      {paginatedPayments.map((pay) => (
                         <tr key={pay.id} className="hover:bg-slate-50/60">
                           <td className="py-3 px-4 font-mono font-bold text-slate-800">{pay.receiptNo}</td>
                           <td className="py-3 px-4 font-medium text-slate-700">
@@ -731,6 +775,21 @@ export const SupplierDetailsPage: React.FC = () => {
                   </table>
                 </div>
               )}
+
+              <Pagination
+                currentPage={safePaymentPage}
+                totalPages={paymentTotalPages}
+                totalItems={payments.length}
+                itemsPerPage={paymentLimit}
+                noun="payments"
+                onPageChange={setPaymentPage}
+                onLimitChange={(lim) => {
+                  setPaymentLimit(lim);
+                  setPaymentPage(1);
+                }}
+                limits={[5, 10, 20, 50]}
+                alwaysShowPages
+              />
             </div>
           )}
         </>
