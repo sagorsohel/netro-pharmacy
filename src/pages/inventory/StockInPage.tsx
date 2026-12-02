@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useCreateMedicineMutation } from '../../store/api/medicineApi';
 import { useGetPackagingPresetsQuery } from '../../store/api/packagingPresetApi';
+import { useGetSuppliersQuery } from '../../store/api/supplierApi';
 import { useAppSelector } from '../../store/hooks';
 import {
   ArrowLeft,
@@ -24,6 +25,10 @@ export const StockInPage: React.FC = () => {
   // Presets from Settings
   const { data: presetsResponse } = useGetPackagingPresetsQuery({ pharmacyId });
   const presets = presetsResponse?.data || [];
+
+  // Registered Supplier Depots
+  const { data: suppliersResponse } = useGetSuppliersQuery({ pharmacyId, isActive: true });
+  const suppliers = suppliersResponse?.data || [];
 
   const [createMedicine, { isLoading }] = useCreateMedicineMutation();
 
@@ -251,14 +256,48 @@ export const StockInPage: React.FC = () => {
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-slate-700">Manufacturer / Supplier</label>
+                <div className="flex items-center justify-between">
+                  <label className="font-bold text-slate-700">Manufacturer / Supplier</label>
+                  <Link
+                    to="/suppliers/new?returnTo=/inventory/stock-in"
+                    className="text-[10px] font-bold text-emerald-700 hover:underline"
+                  >
+                    + Register New Supplier
+                  </Link>
+                </div>
                 <input
                   type="text"
+                  list="registered-suppliers-list"
                   value={supplier}
                   onChange={(e) => setSupplier(e.target.value)}
-                  placeholder="e.g. Square Pharmaceuticals PLC"
+                  placeholder="Select registered depot or type company name..."
                   className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 />
+                <datalist id="registered-suppliers-list">
+                  {suppliers.map((sup) => (
+                    <option key={sup.id} value={sup.companyName}>
+                      {sup.contactPerson ? `${sup.companyName} (${sup.contactPerson} - ${sup.phone})` : sup.phone}
+                    </option>
+                  ))}
+                </datalist>
+                {suppliers.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    {suppliers.slice(0, 5).map((sup) => (
+                      <button
+                        key={sup.id}
+                        type="button"
+                        onClick={() => setSupplier(sup.companyName)}
+                        className={`text-[10px] px-2 py-0.5 rounded-lg border cursor-pointer font-medium transition-colors ${
+                          supplier === sup.companyName
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700'
+                        }`}
+                      >
+                        {sup.companyName}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>

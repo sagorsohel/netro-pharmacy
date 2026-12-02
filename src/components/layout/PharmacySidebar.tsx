@@ -9,6 +9,7 @@ import {
   PlusCircle,
   Receipt,
   Users,
+  Truck,
   Settings,
   LogOut,
 } from 'lucide-react';
@@ -27,6 +28,7 @@ export const PharmacySidebar: React.FC = () => {
     { id: 'inventory', path: '/inventory', label: 'Medicine Stock', icon: Pill },
     { id: 'stock-in', path: '/inventory/stock-in', label: 'Stock-In Medicine', icon: PlusCircle },
     { id: 'invoices', path: '/invoices', label: 'Sales & Invoices', icon: Receipt },
+    { id: 'suppliers', path: '/suppliers', label: 'Supplier Depots', icon: Truck },
     ...(isOwnerOrManager
       ? [{ id: 'staff', path: '/staff', label: 'Branch Staff', icon: Users }]
       : []),

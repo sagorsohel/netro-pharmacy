@@ -5,6 +5,7 @@ import {
   useUpdateMedicineMutation,
 } from '../../store/api/medicineApi';
 import { useGetPackagingPresetsQuery } from '../../store/api/packagingPresetApi';
+import { useGetSuppliersQuery } from '../../store/api/supplierApi';
 import { useAppSelector } from '../../store/hooks';
 import {
   ArrowLeft,
@@ -30,6 +31,8 @@ export const EditMedicinePage: React.FC = () => {
   const [updateMedicine, { isLoading: isUpdating }] = useUpdateMedicineMutation();
   const { data: presetsResponse } = useGetPackagingPresetsQuery({ pharmacyId });
   const presets = presetsResponse?.data || [];
+  const { data: suppliersResponse } = useGetSuppliersQuery({ pharmacyId, isActive: true });
+  const suppliers = suppliersResponse?.data || [];
 
   const [name, setName] = useState('');
   const [generic, setGeneric] = useState('');
@@ -234,13 +237,30 @@ export const EditMedicinePage: React.FC = () => {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="font-bold text-slate-700">Supplier / Manufacturer</label>
+                  <div className="flex items-center justify-between">
+                    <label className="font-bold text-slate-700">Supplier / Manufacturer</label>
+                    <Link
+                      to="/suppliers/new"
+                      className="text-[10px] font-bold text-emerald-700 hover:underline"
+                    >
+                      + Register New Supplier
+                    </Link>
+                  </div>
                   <input
                     type="text"
+                    list="edit-registered-suppliers-list"
                     value={supplier}
                     onChange={(e) => setSupplier(e.target.value)}
+                    placeholder="Select registered depot or type company name..."
                     className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   />
+                  <datalist id="edit-registered-suppliers-list">
+                    {suppliers.map((sup) => (
+                      <option key={sup.id} value={sup.companyName}>
+                        {sup.contactPerson ? `${sup.companyName} (${sup.contactPerson} - ${sup.phone})` : sup.phone}
+                      </option>
+                    ))}
+                  </datalist>
                 </div>
               </div>
             </div>
