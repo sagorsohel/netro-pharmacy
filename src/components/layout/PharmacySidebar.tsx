@@ -10,6 +10,7 @@ import {
   Receipt,
   Users,
   Truck,
+  SlidersHorizontal,
   Settings,
   LogOut,
 } from 'lucide-react';
@@ -29,6 +30,7 @@ export const PharmacySidebar: React.FC = () => {
     { id: 'stock-in', path: '/inventory/stock-in', label: 'Stock-In Medicine', icon: PlusCircle },
     { id: 'invoices', path: '/invoices', label: 'Sales & Invoices', icon: Receipt },
     { id: 'suppliers', path: '/suppliers', label: 'Supplier Depots', icon: Truck },
+    { id: 'product-settings', path: '/product-settings', label: 'Product Settings', icon: SlidersHorizontal },
     ...(isOwnerOrManager
       ? [{ id: 'staff', path: '/staff', label: 'Branch Staff', icon: Users }]
       : []),

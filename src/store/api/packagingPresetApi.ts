@@ -4,21 +4,38 @@ export interface PackagingPreset {
   id: string;
   pharmacyId: number;
   name: string;
-  mainPackaging: string; // Box, Bottle, Tube, Vial, Packet
-  subPackaging: string;  // Strip, Sachet, Piece, Bottle, Tube
-  smallestUnit: string;  // Tablet, Capsule, ml, Drops, gm, Piece
-  quantityPerBox: number;   // e.g. 10 strips per box
-  quantityPerStrip: number; // e.g. 10 tablets per strip
+  packingType: string;     // Tablet, Capsule, Syrup, Eye Drops, Injection, Ointment
+  cartonUnit: string;      // Carton
+  mainPackaging: string;   // Box, Pack
+  subPackaging: string;    // Strip, Sachet, Bottle, Vial, Tube
+  smallestUnit: string;    // Tablet, Capsule, Bottle, ml, Drops, gm, Piece
+  boxesPerCarton: number;  // e.g. 10 boxes per carton
+  quantityPerBox: number;  // e.g. 10 strips per box
+  quantityPerStrip: number;// e.g. 10 tablets per strip
   isDefault: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
 
+export interface PackagingPresetListResponse {
+  success: boolean;
+  data: PackagingPreset[];
+  pagination?: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
+}
+
 export interface CreatePackagingPresetPayload {
   name: string;
+  packingType?: string;
+  cartonUnit?: string;
   mainPackaging: string;
   subPackaging: string;
   smallestUnit: string;
+  boxesPerCarton?: number;
   quantityPerBox: number;
   quantityPerStrip: number;
   isDefault?: boolean;
@@ -26,7 +43,10 @@ export interface CreatePackagingPresetPayload {
 
 export const packagingPresetApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
-    getPackagingPresets: builder.query<{ success: boolean; data: PackagingPreset[] }, { pharmacyId?: number } | void>({
+    getPackagingPresets: builder.query<
+      PackagingPresetListResponse,
+      { pharmacyId?: number; search?: string; type?: string; page?: number; limit?: number } | void
+    >({
       query: (params) => ({
         url: '/pharmacy-packaging-presets',
         params: params || undefined,

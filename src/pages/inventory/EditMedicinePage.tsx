@@ -29,7 +29,7 @@ export const EditMedicinePage: React.FC = () => {
     skip: !id,
   });
   const [updateMedicine, { isLoading: isUpdating }] = useUpdateMedicineMutation();
-  const { data: presetsResponse } = useGetPackagingPresetsQuery({ pharmacyId });
+  const { data: presetsResponse } = useGetPackagingPresetsQuery({ pharmacyId, limit: 50 });
   const presets = presetsResponse?.data || [];
   const { data: suppliersResponse } = useGetSuppliersQuery({ pharmacyId, isActive: true });
   const suppliers = suppliersResponse?.data || [];
@@ -90,6 +90,7 @@ export const EditMedicinePage: React.FC = () => {
     setMainPackaging(preset.mainPackaging);
     setSubPackaging(preset.subPackaging);
     setSmallestUnit(preset.smallestUnit);
+    if (preset.packingType) setCategory(preset.packingType);
     setQuantityPerBox(Number(preset.quantityPerBox) || 10);
     setQuantityPerStrip(Number(preset.quantityPerStrip) || 10);
 
@@ -280,10 +281,18 @@ export const EditMedicinePage: React.FC = () => {
 
               {presets.length > 0 && (
                 <div className="bg-slate-50/80 p-3 rounded-2xl border border-slate-200/80 space-y-2">
-                  <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
-                    <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                    <span>Quick Apply Saved Preset:</span>
-                  </span>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                      <span>Quick Apply Packing System:</span>
+                    </span>
+                    <Link
+                      to="/product-settings"
+                      className="text-[10px] font-bold text-emerald-700 hover:underline"
+                    >
+                      Manage in Product Settings →
+                    </Link>
+                  </div>
                   <div className="flex flex-wrap gap-1.5">
                     {presets.map((preset) => (
                       <button
@@ -294,7 +303,7 @@ export const EditMedicinePage: React.FC = () => {
                       >
                         <span>{preset.name}</span>
                         <span className="text-[10px] px-1.5 py-0.2 rounded-md font-mono bg-slate-100 text-slate-600">
-                          {preset.quantityPerBox}×{preset.quantityPerStrip}
+                          {preset.boxesPerCarton || 1}×{preset.quantityPerBox}×{preset.quantityPerStrip}
                         </span>
                       </button>
                     ))}

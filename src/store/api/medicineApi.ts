@@ -14,6 +14,9 @@ export interface Medicine {
   smallestUnit?: string;
   quantityPerBox?: number;
   quantityPerStrip?: number;
+  boxesPerCarton?: number;
+  packingSystemId?: string;
+  packingType?: string;
   unitSellingPrice: string | number;
   stripSellingPrice: string | number;
   boxSellingPrice?: string | number;
@@ -41,6 +44,9 @@ export interface CreateMedicinePayload {
   smallestUnit?: string;
   quantityPerBox?: number;
   quantityPerStrip?: number;
+  boxesPerCarton?: number;
+  packingSystemId?: string;
+  packingType?: string;
   unitSellingPrice: string | number;
   stripSellingPrice?: string | number;
   boxSellingPrice?: string | number;
