@@ -6,6 +6,11 @@ import {
 } from '../../store/api/medicineApi';
 import { useGetPackagingPresetsQuery } from '../../store/api/packagingPresetApi';
 import { useGetSuppliersQuery } from '../../store/api/supplierApi';
+import {
+  useGetCategoriesQuery,
+  useGetGenericsQuery,
+  useGetRacksQuery,
+} from '../../store/api/productCatalogApi';
 import { useAppSelector } from '../../store/hooks';
 import {
   ArrowLeft,
@@ -18,6 +23,13 @@ import {
   Sparkles,
   ArrowRight,
 } from 'lucide-react';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../../components/ui/select';
 
 export const EditMedicinePage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -33,10 +45,17 @@ export const EditMedicinePage: React.FC = () => {
   const presets = presetsResponse?.data || [];
   const { data: suppliersResponse } = useGetSuppliersQuery({ pharmacyId, isActive: true });
   const suppliers = suppliersResponse?.data || [];
+  const { data: categoriesRes } = useGetCategoriesQuery({ pharmacyId, isActive: true, limit: 100 });
+  const { data: genericsRes } = useGetGenericsQuery({ pharmacyId, isActive: true, limit: 200 });
+  const { data: racksRes } = useGetRacksQuery({ pharmacyId, isActive: true, limit: 100 });
+  const categories = categoriesRes?.data || [];
+  const genericsList = genericsRes?.data || [];
+  const racksList = racksRes?.data || [];
 
   const [name, setName] = useState('');
   const [generic, setGeneric] = useState('');
   const [category, setCategory] = useState('');
+  const [rackLocation, setRackLocation] = useState('');
   const [supplier, setSupplier] = useState('');
 
   // 4 Core Packaging Fields
@@ -62,6 +81,7 @@ export const EditMedicinePage: React.FC = () => {
       setName(med.name || '');
       setGeneric(med.generic || '');
       setCategory(med.category || 'Tablet');
+      setRackLocation(med.rackLocation || '');
       setSupplier(med.supplier || '');
 
       setMainPackaging(med.mainPackaging || 'Box');
@@ -134,6 +154,7 @@ export const EditMedicinePage: React.FC = () => {
           name: name.trim(),
           generic: generic.trim(),
           category,
+          rackLocation: rackLocation.trim() || undefined,
           supplier: supplier.trim(),
           mainPackaging,
           subPackaging,
@@ -219,23 +240,73 @@ export const EditMedicinePage: React.FC = () => {
 
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700">Generic Formula</label>
-                  <input
-                    type="text"
-                    value={generic}
-                    onChange={(e) => setGeneric(e.target.value)}
-                    className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                    required
-                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <Select
+                      value={
+                        genericsList.some((g) => g.name.toLowerCase() === generic.trim().toLowerCase())
+                          ? genericsList.find((g) => g.name.toLowerCase() === generic.trim().toLowerCase())!.name
+                          : '__manual__'
+                      }
+                      onValueChange={(val) => {
+                        if (val !== '__manual__') setGeneric(val);
+                      }}
+                    >
+                      <SelectTrigger className="h-9.5 bg-white">
+                        <SelectValue placeholder="Pick Saved Generic" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__manual__">-- Custom / Type Below --</SelectItem>
+                        {genericsList.map((g) => (
+                          <SelectItem key={g.id} value={g.name}>
+                            {g.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <input
+                      type="text"
+                      value={generic}
+                      onChange={(e) => setGeneric(e.target.value)}
+                      className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      required
+                    />
+                  </div>
                 </div>
 
                 <div className="space-y-1">
-                  <label className="font-bold text-slate-700">Category</label>
-                  <input
-                    type="text"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  />
+                  <label className="font-bold text-slate-700">Category / Dosage Form</label>
+                  <Select value={category} onValueChange={setCategory}>
+                    <SelectTrigger className="h-9.5 bg-white">
+                      <SelectValue placeholder="Select category" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Array.from(new Set([...categories.map((c) => c.name), category].filter(Boolean))).map((catName) => (
+                        <SelectItem key={catName} value={catName}>
+                          {catName}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-700">Rack / Shelf Location</label>
+                  <Select
+                    value={rackLocation || '__none__'}
+                    onValueChange={(val) => setRackLocation(val === '__none__' ? '' : val)}
+                  >
+                    <SelectTrigger className="h-9.5 bg-white">
+                      <SelectValue placeholder="Select Rack / Shelf" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">-- No Rack Selected --</SelectItem>
+                      {Array.from(new Set([...racksList.map((r) => r.name), rackLocation].filter(Boolean))).map((rName) => (
+                        <SelectItem key={rName} value={rName}>
+                          {rName}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
 
                 <div className="space-y-1">

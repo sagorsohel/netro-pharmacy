@@ -17,6 +17,7 @@ export interface Medicine {
   boxesPerCarton?: number;
   packingSystemId?: string;
   packingType?: string;
+  rackLocation?: string;
   unitSellingPrice: string | number;
   stripSellingPrice: string | number;
   boxSellingPrice?: string | number;
@@ -47,6 +48,7 @@ export interface CreateMedicinePayload {
   boxesPerCarton?: number;
   packingSystemId?: string;
   packingType?: string;
+  rackLocation?: string;
   unitSellingPrice: string | number;
   stripSellingPrice?: string | number;
   boxSellingPrice?: string | number;

@@ -3,6 +3,11 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useCreateMedicineMutation } from '../../store/api/medicineApi';
 import { useGetPackagingPresetsQuery } from '../../store/api/packagingPresetApi';
 import { useGetSuppliersQuery } from '../../store/api/supplierApi';
+import {
+  useGetCategoriesQuery,
+  useGetGenericsQuery,
+  useGetRacksQuery,
+} from '../../store/api/productCatalogApi';
 import { useAppSelector } from '../../store/hooks';
 import {
   ArrowLeft,
@@ -41,12 +46,21 @@ export const StockInPage: React.FC = () => {
   const { data: suppliersResponse } = useGetSuppliersQuery({ pharmacyId, isActive: true });
   const suppliers = suppliersResponse?.data || [];
 
+  // Dynamic Categories, Generics & Rack Locations from Product Settings
+  const { data: categoriesRes } = useGetCategoriesQuery({ pharmacyId, isActive: true, limit: 100 });
+  const { data: genericsRes } = useGetGenericsQuery({ pharmacyId, isActive: true, limit: 200 });
+  const { data: racksRes } = useGetRacksQuery({ pharmacyId, isActive: true, limit: 100 });
+  const categories = categoriesRes?.data || [];
+  const genericsList = genericsRes?.data || [];
+  const racksList = racksRes?.data || [];
+
   const [createMedicine, { isLoading }] = useCreateMedicineMutation();
 
   // Drug Basics
   const [name, setName] = useState('');
   const [generic, setGeneric] = useState('');
   const [category, setCategory] = useState('Tablet');
+  const [rackLocation, setRackLocation] = useState('');
   const [supplierId, setSupplierId] = useState(initialSupplierId);
   const [supplier, setSupplier] = useState('');
 
@@ -223,6 +237,7 @@ export const StockInPage: React.FC = () => {
         boxesPerCarton,
         packingSystemId: packingSystemId || undefined,
         packingType,
+        rackLocation: rackLocation.trim() || undefined,
         quantityPerBox,
         quantityPerStrip,
         // Sync with legacy carton/packet fields for existing POS compatibility
@@ -317,34 +332,99 @@ export const StockInPage: React.FC = () => {
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-slate-700">
-                  Generic Formula <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={generic}
-                  onChange={(e) => setGeneric(e.target.value)}
-                  placeholder="e.g. Paracetamol + Caffeine"
-                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  required
-                />
+                <div className="flex items-center justify-between">
+                  <label className="font-bold text-slate-700">
+                    Generic Formula <span className="text-rose-500">*</span>
+                  </label>
+                  <Link
+                    to="/product-settings"
+                    className="text-[10px] font-bold text-emerald-700 hover:underline"
+                  >
+                    + Manage Generics
+                  </Link>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <Select
+                    value={
+                      genericsList.some((g) => g.name.toLowerCase() === generic.trim().toLowerCase())
+                        ? genericsList.find((g) => g.name.toLowerCase() === generic.trim().toLowerCase())!.name
+                        : '__manual__'
+                    }
+                    onValueChange={(val) => {
+                      if (val !== '__manual__') setGeneric(val);
+                    }}
+                  >
+                    <SelectTrigger className="h-9.5 bg-white">
+                      <SelectValue placeholder="Pick Saved Generic" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__manual__">-- Custom / Type Below --</SelectItem>
+                      {genericsList.map((g) => (
+                        <SelectItem key={g.id} value={g.name}>
+                          {g.name} {g.therapeuticClass ? `(${g.therapeuticClass})` : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <input
+                    type="text"
+                    value={generic}
+                    onChange={(e) => setGeneric(e.target.value)}
+                    placeholder="e.g. Paracetamol + Caffeine"
+                    className="w-full h-9.5 px-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    required
+                  />
+                </div>
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-slate-700">Drug Category</label>
+                <div className="flex items-center justify-between">
+                  <label className="font-bold text-slate-700">Category / Dosage Form</label>
+                  <Link
+                    to="/product-settings"
+                    className="text-[10px] font-bold text-emerald-700 hover:underline"
+                  >
+                    + Manage Categories
+                  </Link>
+                </div>
                 <Select value={category} onValueChange={setCategory}>
                   <SelectTrigger className="h-9.5 bg-white">
                     <SelectValue placeholder="Select category" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="Tablet">Tablet (Oral)</SelectItem>
-                    <SelectItem value="Capsule">Capsule</SelectItem>
-                    <SelectItem value="Syrup">Syrup / Suspension</SelectItem>
-                    <SelectItem value="Eye Drops">Eye Drops (Ophthalmic)</SelectItem>
-                    <SelectItem value="Injection">Injection (IV/IM)</SelectItem>
-                    <SelectItem value="Ointment">Ointment / Cream</SelectItem>
-                    <SelectItem value="Inhaler">Inhaler / Resp</SelectItem>
-                    <SelectItem value="Sachet">Sachet / Powder</SelectItem>
+                    {Array.from(new Set([...categories.map((c) => c.name), category].filter(Boolean))).map((catName) => (
+                      <SelectItem key={catName} value={catName}>
+                        {catName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="font-bold text-slate-700">Rack / Shelf Location</label>
+                  <Link
+                    to="/product-settings"
+                    className="text-[10px] font-bold text-emerald-700 hover:underline"
+                  >
+                    + Manage Racks
+                  </Link>
+                </div>
+                <Select
+                  value={rackLocation || '__none__'}
+                  onValueChange={(val) => setRackLocation(val === '__none__' ? '' : val)}
+                >
+                  <SelectTrigger className="h-9.5 bg-white">
+                    <SelectValue placeholder="Select Rack / Shelf / Fridge" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">-- No Rack Selected --</SelectItem>
+                    {racksList.map((r) => (
+                      <SelectItem key={r.id} value={r.name}>
+                        {r.name} {r.zone ? `(${r.zone})` : ''}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>

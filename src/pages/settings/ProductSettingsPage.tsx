@@ -17,6 +17,23 @@ import {
   type PackagingPreset,
 } from '../../store/api/packagingPresetApi';
 import {
+  useGetCategoriesQuery,
+  useSeedDefaultCategoriesMutation,
+  useCreateCategoryMutation,
+  useUpdateCategoryMutation,
+  useDeleteCategoryMutation,
+  useGetGenericsQuery,
+  useSeedDefaultGenericsMutation,
+  useCreateGenericMutation,
+  useUpdateGenericMutation,
+  useDeleteGenericMutation,
+  useGetRacksQuery,
+  useSeedDefaultRacksMutation,
+  useCreateRackMutation,
+  useUpdateRackMutation,
+  useDeleteRackMutation,
+} from '../../store/api/productCatalogApi';
+import {
   SlidersHorizontal,
   Ruler,
   Boxes,
@@ -31,6 +48,9 @@ import {
   ArrowRight,
   Sparkles,
   PlusCircle,
+  Tag,
+  FlaskConical,
+  MapPin,
 } from 'lucide-react';
 import {
   Select,
@@ -41,6 +61,7 @@ import {
 } from '../../components/ui/select';
 import { Pagination } from '../../components/common/Pagination';
 import { DeleteConfirmModal } from '../../components/common/DeleteConfirmModal';
+import { CatalogManagerTab } from './components/CatalogManagerTab';
 
 const UNIT_TYPE_SUGGESTIONS = [
   'Base Unit',
@@ -67,7 +88,58 @@ export const ProductSettingsPage: React.FC = () => {
   const { pharmacy } = useAppSelector((state) => state.auth);
   const pharmacyId = pharmacy?.id || 1001;
 
-  const [activeTab, setActiveTab] = useState<'units' | 'packing'>('units');
+  const [activeTab, setActiveTab] = useState<'units' | 'packing' | 'categories' | 'generics' | 'racks'>('units');
+
+  // =========================================================================
+  // TABS 3, 4, 5: CATEGORIES, GENERICS & RACKS STATE
+  // =========================================================================
+  const [catSearch, setCatSearch] = useState('');
+  const [catPage, setCatPage] = useState(1);
+  const [catLimit, setCatLimit] = useState(10);
+  const { data: catResponse, isLoading: isLoadingCats } = useGetCategoriesQuery({
+    pharmacyId,
+    search: catSearch.trim() || undefined,
+    page: catPage,
+    limit: catLimit,
+  });
+  const [seedCats, { isLoading: isSeedingCats }] = useSeedDefaultCategoriesMutation();
+  const [createCat, { isLoading: isCreatingCat }] = useCreateCategoryMutation();
+  const [updateCat, { isLoading: isUpdatingCat }] = useUpdateCategoryMutation();
+  const [deleteCat, { isLoading: isDeletingCat }] = useDeleteCategoryMutation();
+  const categories = catResponse?.data || [];
+  const catPagination = catResponse?.pagination || { total: 0, page: 1, limit: 10, totalPages: 1 };
+
+  const [genSearch, setGenSearch] = useState('');
+  const [genPage, setGenPage] = useState(1);
+  const [genLimit, setGenLimit] = useState(10);
+  const { data: genResponse, isLoading: isLoadingGens } = useGetGenericsQuery({
+    pharmacyId,
+    search: genSearch.trim() || undefined,
+    page: genPage,
+    limit: genLimit,
+  });
+  const [seedGens, { isLoading: isSeedingGens }] = useSeedDefaultGenericsMutation();
+  const [createGen, { isLoading: isCreatingGen }] = useCreateGenericMutation();
+  const [updateGen, { isLoading: isUpdatingGen }] = useUpdateGenericMutation();
+  const [deleteGen, { isLoading: isDeletingGen }] = useDeleteGenericMutation();
+  const generics = genResponse?.data || [];
+  const genPagination = genResponse?.pagination || { total: 0, page: 1, limit: 10, totalPages: 1 };
+
+  const [rackSearch, setRackSearch] = useState('');
+  const [rackPage, setRackPage] = useState(1);
+  const [rackLimit, setRackLimit] = useState(10);
+  const { data: rackResponse, isLoading: isLoadingRacks } = useGetRacksQuery({
+    pharmacyId,
+    search: rackSearch.trim() || undefined,
+    page: rackPage,
+    limit: rackLimit,
+  });
+  const [seedRacks, { isLoading: isSeedingRacks }] = useSeedDefaultRacksMutation();
+  const [createRack, { isLoading: isCreatingRack }] = useCreateRackMutation();
+  const [updateRack, { isLoading: isUpdatingRack }] = useUpdateRackMutation();
+  const [deleteRack, { isLoading: isDeletingRack }] = useDeleteRackMutation();
+  const racks = rackResponse?.data || [];
+  const rackPagination = rackResponse?.pagination || { total: 0, page: 1, limit: 10, totalPages: 1 };
 
   // =========================================================================
   // TAB 1: UNITS CRUD + PAGINATION STATE
@@ -480,6 +552,72 @@ export const ProductSettingsPage: React.FC = () => {
               }`}
             >
               {packPagination.total}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('categories')}
+            className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
+              activeTab === 'categories'
+                ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/20'
+                : 'text-slate-600 hover:text-dark hover:bg-slate-50'
+            }`}
+          >
+            <Tag className="h-4 w-4" />
+            <span>Categories / Forms</span>
+            <span
+              className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
+                activeTab === 'categories'
+                  ? 'bg-emerald-700 text-emerald-100'
+                  : 'bg-emerald-100 text-emerald-800'
+              }`}
+            >
+              {catPagination.total}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('generics')}
+            className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
+              activeTab === 'generics'
+                ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/20'
+                : 'text-slate-600 hover:text-dark hover:bg-slate-50'
+            }`}
+          >
+            <FlaskConical className="h-4 w-4" />
+            <span>Generic Names</span>
+            <span
+              className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
+                activeTab === 'generics'
+                  ? 'bg-emerald-700 text-emerald-100'
+                  : 'bg-emerald-100 text-emerald-800'
+              }`}
+            >
+              {genPagination.total}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('racks')}
+            className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
+              activeTab === 'racks'
+                ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/20'
+                : 'text-slate-600 hover:text-dark hover:bg-slate-50'
+            }`}
+          >
+            <MapPin className="h-4 w-4" />
+            <span>Rack / Shelf Locations</span>
+            <span
+              className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
+                activeTab === 'racks'
+                  ? 'bg-emerald-700 text-emerald-100'
+                  : 'bg-emerald-100 text-emerald-800'
+              }`}
+            >
+              {rackPagination.total}
             </span>
           </button>
         </div>
@@ -1240,6 +1378,110 @@ export const ProductSettingsPage: React.FC = () => {
             </>
           )}
         </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB 3: CATEGORIES / DOSAGE FORMS                                      */}
+      {/* ===================================================================== */}
+      {activeTab === 'categories' && (
+        <CatalogManagerTab
+          icon={Tag}
+          nounPlural="Categories"
+          nounSingular="Category"
+          primaryLabel="Category / Dosage Form Name"
+          primaryPlaceholder="e.g. Suspension, Suppository, Surgical, Nebulizer, Contact Lens"
+          secondaryLabel="Description"
+          secondaryPlaceholder="e.g. Ophthalmic sterile drops & solutions"
+          items={categories.map((c) => ({
+            id: c.id,
+            name: c.name,
+            secondaryValue: c.description,
+            isActive: c.isActive,
+          }))}
+          pagination={catPagination}
+          isLoading={isLoadingCats}
+          isSaving={isCreatingCat || isUpdatingCat}
+          isSeeding={isSeedingCats}
+          isDeleting={isDeletingCat}
+          search={catSearch}
+          onSearchChange={setCatSearch}
+          onPageChange={setCatPage}
+          onLimitChange={setCatLimit}
+          onSeedDefaults={() => seedCats().unwrap()}
+          onCreate={(p) => createCat({ name: p.name, description: p.secondaryValue }).unwrap()}
+          onUpdate={(id, p) => updateCat({ id, data: { name: p.name, description: p.secondaryValue, isActive: p.isActive } }).unwrap()}
+          onDelete={(id) => deleteCat(id).unwrap()}
+        />
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB 4: GENERIC NAMES / FORMULAS                                       */}
+      {/* ===================================================================== */}
+      {activeTab === 'generics' && (
+        <CatalogManagerTab
+          icon={FlaskConical}
+          nounPlural="Generic Names"
+          nounSingular="Generic Formula"
+          primaryLabel="Generic Name / Formula"
+          primaryPlaceholder="e.g. Moxifloxacin 0.5%, Paracetamol + Caffeine"
+          secondaryLabel="Therapeutic Class"
+          secondaryPlaceholder="e.g. Ophthalmic Antibiotic, Analgesic, PPI"
+          items={generics.map((g) => ({
+            id: g.id,
+            name: g.name,
+            secondaryValue: g.therapeuticClass,
+            isActive: g.isActive,
+          }))}
+          pagination={genPagination}
+          isLoading={isLoadingGens}
+          isSaving={isCreatingGen || isUpdatingGen}
+          isSeeding={isSeedingGens}
+          isDeleting={isDeletingGen}
+          search={genSearch}
+          onSearchChange={setGenSearch}
+          onPageChange={setGenPage}
+          onLimitChange={setGenLimit}
+          onSeedDefaults={() => seedGens().unwrap()}
+          onCreate={(p) => createGen({ name: p.name, therapeuticClass: p.secondaryValue }).unwrap()}
+          onUpdate={(id, p) => updateGen({ id, data: { name: p.name, therapeuticClass: p.secondaryValue, isActive: p.isActive } }).unwrap()}
+          onDelete={(id) => deleteGen(id).unwrap()}
+        />
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB 5: RACK / SHELF LOCATIONS                                         */}
+      {/* ===================================================================== */}
+      {activeTab === 'racks' && (
+        <CatalogManagerTab
+          icon={MapPin}
+          nounPlural="Rack Locations"
+          nounSingular="Rack / Shelf"
+          primaryLabel="Rack / Shelf Name"
+          primaryPlaceholder="e.g. Rack A-1, Eye Drop Shelf B-1, Fridge Zone 1"
+          secondaryLabel="Location Notes"
+          secondaryPlaceholder="e.g. Ophthalmic drops & ointments"
+          zoneOptions={['Room Temp', 'Cold Storage (2-8°C)', 'Counter / OTC', 'Narcotic Vault']}
+          items={racks.map((r) => ({
+            id: r.id,
+            name: r.name,
+            zone: r.zone,
+            secondaryValue: r.description,
+            isActive: r.isActive,
+          }))}
+          pagination={rackPagination}
+          isLoading={isLoadingRacks}
+          isSaving={isCreatingRack || isUpdatingRack}
+          isSeeding={isSeedingRacks}
+          isDeleting={isDeletingRack}
+          search={rackSearch}
+          onSearchChange={setRackSearch}
+          onPageChange={setRackPage}
+          onLimitChange={setRackLimit}
+          onSeedDefaults={() => seedRacks().unwrap()}
+          onCreate={(p) => createRack({ name: p.name, zone: p.zone, description: p.secondaryValue }).unwrap()}
+          onUpdate={(id, p) => updateRack({ id, data: { name: p.name, zone: p.zone, description: p.secondaryValue, isActive: p.isActive } }).unwrap()}
+          onDelete={(id) => deleteRack(id).unwrap()}
+        />
       )}
 
       {/* Global Delete Confirmation Modals */}

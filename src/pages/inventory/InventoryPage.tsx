@@ -4,6 +4,8 @@ import {
   useGetMedicinesQuery,
   useDeleteMedicineMutation,
 } from '../../store/api/medicineApi';
+import { useGetCategoriesQuery } from '../../store/api/productCatalogApi';
+import { useAppSelector } from '../../store/hooks';
 import {
   Pill,
   Search,
@@ -12,6 +14,7 @@ import {
   Edit2,
   Trash2,
   Calendar,
+  MapPin,
 } from 'lucide-react';
 import {
   Select,
@@ -24,12 +27,18 @@ import { Pagination } from '../../components/common/Pagination';
 import { DeleteConfirmModal } from '../../components/common/DeleteConfirmModal';
 
 export const InventoryPage: React.FC = () => {
+  const { pharmacy } = useAppSelector((state) => state.auth);
+  const pharmacyId = pharmacy?.id || 1001;
+
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [lowStockOnly, setLowStockOnly] = useState(false);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(12);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+
+  const { data: categoriesRes } = useGetCategoriesQuery({ pharmacyId, isActive: true, limit: 100 });
+  const categories = categoriesRes?.data || [];
 
   const { data: response, isLoading } = useGetMedicinesQuery({
     search: search.trim() || undefined,
@@ -116,13 +125,11 @@ export const InventoryPage: React.FC = () => {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Formats / Dosage</SelectItem>
-              <SelectItem value="Tablet">Tablet</SelectItem>
-              <SelectItem value="Capsule">Capsule</SelectItem>
-              <SelectItem value="Syrup">Syrup</SelectItem>
-              <SelectItem value="Injection">Injection</SelectItem>
-              <SelectItem value="Eye Drops">Eye Drops</SelectItem>
-              <SelectItem value="Ointment">Ointment / Cream</SelectItem>
-              <SelectItem value="Saline">Saline / Infusion</SelectItem>
+              {categories.map((cat) => (
+                <SelectItem key={cat.id} value={cat.name}>
+                  {cat.name}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
 
@@ -182,9 +189,17 @@ export const InventoryPage: React.FC = () => {
                       <td className="py-3 px-4">
                         <div className="font-bold text-dark text-xs">{med.name}</div>
                         <div className="text-[11px] text-slate-400">{med.generic}</div>
-                        <span className="text-[9px] font-semibold px-2 py-0.2 rounded-full bg-slate-100 text-slate-600 border border-slate-200 mt-1 inline-block">
-                          {med.category}
-                        </span>
+                        <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                          <span className="text-[9px] font-semibold px-2 py-0.2 rounded-full bg-slate-100 text-slate-600 border border-slate-200 inline-block">
+                            {med.category}
+                          </span>
+                          {med.rackLocation && (
+                            <span className="text-[9px] font-bold px-2 py-0.2 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-0.5">
+                              <MapPin className="h-2.5 w-2.5" />
+                              {med.rackLocation}
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       {/* Multi-unit breakdown */}
