@@ -20,6 +20,8 @@ import {
   CheckCircle2,
   AlertCircle,
 } from 'lucide-react';
+import { Pagination } from '../../components/common/Pagination';
+import { DeleteConfirmModal } from '../../components/common/DeleteConfirmModal';
 
 const ROLE_COLORS: Record<PharmacyRole, { bg: string; text: string; border: string }> = {
   owner: { bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200' },
@@ -35,19 +37,25 @@ export const StaffPage: React.FC = () => {
 
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | PharmacyRole>('all');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(10);
+  const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const { data: response, isLoading } = useGetPharmacyStaffQuery({
     pharmacyId,
     search: search.trim() || undefined,
     role: roleFilter === 'all' ? undefined : roleFilter,
+    page,
+    limit,
   });
 
   const [updateStaff] = useUpdateStaffMutation();
   const [resetPassword] = useResetStaffPasswordMutation();
-  const [deleteStaff] = useDeleteStaffMutation();
+  const [deleteStaff, { isLoading: isDeleting }] = useDeleteStaffMutation();
 
   const staffList = response?.data || [];
+  const pagination = response?.pagination || { total: staffList.length, page: 1, limit, totalPages: 1 };
 
   const handleToggleStatus = async (user: any) => {
     try {
@@ -97,23 +105,26 @@ export const StaffPage: React.FC = () => {
     }
   };
 
-  const handleDelete = async (user: any) => {
-    if (!window.confirm(`Are you sure you want to remove ${user.name} from Pharmacy #${pharmacyId}?`)) {
-      return;
-    }
+  const handleDelete = (user: any) => {
+    setDeleteTarget(user);
+  };
 
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
     try {
-      await deleteStaff({ pharmacyId, userId: user.id }).unwrap();
+      await deleteStaff({ pharmacyId, userId: deleteTarget.id }).unwrap();
       setNotification({
         type: 'success',
-        message: `${user.name} has been removed.`,
+        message: `${deleteTarget.name} has been removed.`,
       });
+      setDeleteTarget(null);
       setTimeout(() => setNotification(null), 3000);
     } catch (err: any) {
       setNotification({
         type: 'error',
         message: err?.data?.message || 'Failed to remove staff member.',
       });
+      setDeleteTarget(null);
     }
   };
 
@@ -128,7 +139,7 @@ export const StaffPage: React.FC = () => {
               <span>Branch Staff Directory</span>
             </h1>
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-              {staffList.length} Team Members
+              {pagination.total} Team Members
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -169,7 +180,10 @@ export const StaffPage: React.FC = () => {
           <input
             type="text"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             placeholder="Search staff by name or phone..."
             className="w-full h-9 pl-9 pr-4 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white"
           />
@@ -188,7 +202,10 @@ export const StaffPage: React.FC = () => {
           ).map((tab) => (
             <button
               key={tab.id}
-              onClick={() => setRoleFilter(tab.id as any)}
+              onClick={() => {
+                setRoleFilter(tab.id as any);
+                setPage(1);
+              }}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                 roleFilter === tab.id
                   ? 'bg-emerald-600 text-white shadow-2xs'
@@ -331,7 +348,30 @@ export const StaffPage: React.FC = () => {
             </table>
           </div>
         )}
+
+        <Pagination
+          currentPage={pagination.page}
+          totalPages={pagination.totalPages}
+          totalItems={pagination.total}
+          itemsPerPage={limit}
+          noun="staff members"
+          onPageChange={setPage}
+          onLimitChange={(lim) => {
+            setLimit(lim);
+            setPage(1);
+          }}
+          limits={[10, 20, 50]}
+        />
       </div>
+
+      <DeleteConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        title="Remove Staff Member"
+        itemName={deleteTarget?.name}
+        isLoading={isDeleting}
+        onConfirm={confirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };

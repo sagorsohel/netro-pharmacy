@@ -13,27 +13,48 @@ import {
   Trash2,
   Calendar,
 } from 'lucide-react';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../../components/ui/select';
+import { Pagination } from '../../components/common/Pagination';
+import { DeleteConfirmModal } from '../../components/common/DeleteConfirmModal';
 
 export const InventoryPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(12);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
 
   const { data: response, isLoading } = useGetMedicinesQuery({
     search: search.trim() || undefined,
     category: categoryFilter !== 'all' ? categoryFilter : undefined,
     lowStock: lowStockOnly ? true : undefined,
+    page,
+    limit,
   });
 
-  const [deleteMedicine] = useDeleteMedicineMutation();
+  const [deleteMedicine, { isLoading: isDeleting }] = useDeleteMedicineMutation();
   const medicines = response?.data || [];
+  const pagination = response?.pagination || { total: medicines.length, page: 1, limit, totalPages: 1 };
 
-  const handleDelete = async (id: string, name: string) => {
-    if (!window.confirm(`Are you sure you want to remove ${name} from inventory?`)) return;
+  const handleDelete = (id: string, name: string) => {
+    setDeleteTarget({ id, name });
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
     try {
-      await deleteMedicine(id).unwrap();
+      await deleteMedicine(deleteTarget.id).unwrap();
+      setDeleteTarget(null);
     } catch (err: any) {
       alert(err?.data?.message || 'Failed to delete medicine.');
+      setDeleteTarget(null);
     }
   };
 
@@ -48,7 +69,7 @@ export const InventoryPage: React.FC = () => {
               <span>Medicine Inventory & Stock</span>
             </h1>
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-              {medicines.length} Items Listed
+              {pagination.total} Items Listed
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -72,33 +93,46 @@ export const InventoryPage: React.FC = () => {
           <input
             type="text"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             placeholder="Search brand, generic name, batch or supplier..."
             className="w-full h-9 pl-9 pr-4 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white"
           />
         </div>
 
         <div className="flex items-center gap-2 w-full md:w-auto">
-          {/* Category Filter */}
-          <select
+          {/* Category Filter (shadcn Select) */}
+          <Select
             value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="h-9 px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
+            onValueChange={(val) => {
+              setCategoryFilter(val);
+              setPage(1);
+            }}
           >
-            <option value="all">All Formats / Dosage</option>
-            <option value="Tablet">Tablet</option>
-            <option value="Capsule">Capsule</option>
-            <option value="Syrup">Syrup</option>
-            <option value="Injection">Injection</option>
-            <option value="Drop">Drop / Eyedrop</option>
-            <option value="Ointment">Ointment / Cream</option>
-            <option value="Saline">Saline / Infusion</option>
-          </select>
+            <SelectTrigger className="w-48 h-9 bg-slate-50">
+              <SelectValue placeholder="All Formats / Dosage" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Formats / Dosage</SelectItem>
+              <SelectItem value="Tablet">Tablet</SelectItem>
+              <SelectItem value="Capsule">Capsule</SelectItem>
+              <SelectItem value="Syrup">Syrup</SelectItem>
+              <SelectItem value="Injection">Injection</SelectItem>
+              <SelectItem value="Eye Drops">Eye Drops</SelectItem>
+              <SelectItem value="Ointment">Ointment / Cream</SelectItem>
+              <SelectItem value="Saline">Saline / Infusion</SelectItem>
+            </SelectContent>
+          </Select>
 
           {/* Low Stock Toggle */}
           <button
             type="button"
-            onClick={() => setLowStockOnly(!lowStockOnly)}
+            onClick={() => {
+              setLowStockOnly(!lowStockOnly);
+              setPage(1);
+            }}
             className={`h-9 px-3.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
               lowStockOnly
                 ? 'bg-amber-500 text-white border-amber-500 shadow-2xs'
@@ -242,7 +276,30 @@ export const InventoryPage: React.FC = () => {
             </table>
           </div>
         )}
+
+        <Pagination
+          currentPage={pagination.page}
+          totalPages={pagination.totalPages}
+          totalItems={pagination.total}
+          itemsPerPage={limit}
+          noun="medicines"
+          onPageChange={setPage}
+          onLimitChange={(lim) => {
+            setLimit(lim);
+            setPage(1);
+          }}
+          limits={[12, 20, 50]}
+        />
       </div>
+
+      <DeleteConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        title="Remove Medicine from Stock"
+        itemName={deleteTarget?.name}
+        isLoading={isDeleting}
+        onConfirm={confirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };

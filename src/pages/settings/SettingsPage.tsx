@@ -31,6 +31,7 @@ import {
   ArrowRight,
   Package,
 } from 'lucide-react';
+import { DeleteConfirmModal } from '../../components/common/DeleteConfirmModal';
 
 export const SettingsPage: React.FC = () => {
   const { user, pharmacy } = useAppSelector((state) => state.auth);
@@ -64,6 +65,7 @@ export const SettingsPage: React.FC = () => {
   const [quantityPerStrip, setQuantityPerStrip] = useState<number>(10);
   const [isDefault, setIsDefault] = useState(false);
   const [presetNotification, setPresetNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
 
   const presets = presetsResponse?.data || [];
 
@@ -176,13 +178,19 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const handleDeletePreset = async (id: string, name: string) => {
-    if (!window.confirm(`Are you sure you want to delete preset "${name}"?`)) return;
+  const handleDeletePreset = (id: string, name: string) => {
+    setDeleteTarget({ id, name });
+  };
+
+  const confirmDeletePreset = async () => {
+    if (!deleteTarget) return;
     try {
-      await deletePreset(id).unwrap();
-      setPresetNotification({ type: 'success', message: `Preset "${name}" deleted.` });
+      await deletePreset(deleteTarget.id).unwrap();
+      setPresetNotification({ type: 'success', message: `Preset "${deleteTarget.name}" deleted.` });
+      setDeleteTarget(null);
     } catch (err: any) {
       setPresetNotification({ type: 'error', message: err?.data?.message || 'Failed to delete preset.' });
+      setDeleteTarget(null);
     }
   };
 
@@ -893,6 +901,15 @@ export const SettingsPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      <DeleteConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        title="Delete Packaging Preset"
+        itemName={deleteTarget?.name}
+        isLoading={isDeletingPreset}
+        onConfirm={confirmDeletePreset}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };

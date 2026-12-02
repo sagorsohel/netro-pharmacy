@@ -28,8 +28,6 @@ import {
   X,
   CheckCircle2,
   AlertCircle,
-  ChevronLeft,
-  ChevronRight,
   ArrowRight,
   Sparkles,
   PlusCircle,
@@ -41,6 +39,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../components/ui/select';
+import { Pagination } from '../../components/common/Pagination';
+import { DeleteConfirmModal } from '../../components/common/DeleteConfirmModal';
 
 const UNIT_TYPE_SUGGESTIONS = [
   'Base Unit',
@@ -96,7 +96,10 @@ export const ProductSettingsPage: React.FC = () => {
   const [seedDefaults, { isLoading: isSeeding }] = useSeedDefaultUnitsMutation();
   const [createUnit, { isLoading: isCreatingUnit }] = useCreateUnitMutation();
   const [updateUnit, { isLoading: isUpdatingUnit }] = useUpdateUnitMutation();
-  const [deleteUnit] = useDeleteUnitMutation();
+  const [deleteUnit, { isLoading: isDeletingUnit }] = useDeleteUnitMutation();
+
+  const [deleteUnitTarget, setDeleteUnitTarget] = useState<PharmacyUnit | null>(null);
+  const [deletePackTarget, setDeletePackTarget] = useState<PackagingPreset | null>(null);
 
   const [showUnitForm, setShowUnitForm] = useState(false);
   const [editingUnitId, setEditingUnitId] = useState<string | null>(null);
@@ -127,7 +130,7 @@ export const ProductSettingsPage: React.FC = () => {
 
   const [createPack, { isLoading: isCreatingPack }] = useCreatePackagingPresetMutation();
   const [updatePack, { isLoading: isUpdatingPack }] = useUpdatePackagingPresetMutation();
-  const [deletePack] = useDeletePackagingPresetMutation();
+  const [deletePack, { isLoading: isDeletingPack }] = useDeletePackagingPresetMutation();
 
   const [showPackForm, setShowPackForm] = useState(false);
   const [editingPackId, setEditingPackId] = useState<string | null>(null);
@@ -217,13 +220,19 @@ export const ProductSettingsPage: React.FC = () => {
     }
   };
 
-  const handleDeleteUnit = async (u: PharmacyUnit) => {
-    if (!window.confirm(`Delete unit "${u.nameEn}"?`)) return;
+  const handleDeleteUnit = (u: PharmacyUnit) => {
+    setDeleteUnitTarget(u);
+  };
+
+  const confirmDeleteUnit = async () => {
+    if (!deleteUnitTarget) return;
     try {
-      await deleteUnit(u.id).unwrap();
-      setUnitNotice({ type: 'success', message: `Unit "${u.nameEn}" deleted.` });
+      await deleteUnit(deleteUnitTarget.id).unwrap();
+      setUnitNotice({ type: 'success', message: `Unit "${deleteUnitTarget.nameEn}" deleted.` });
+      setDeleteUnitTarget(null);
     } catch (err: any) {
       setUnitNotice({ type: 'error', message: err?.data?.message || 'Failed to delete unit.' });
+      setDeleteUnitTarget(null);
     }
   };
 
@@ -359,13 +368,19 @@ export const ProductSettingsPage: React.FC = () => {
     }
   };
 
-  const handleDeletePack = async (p: PackagingPreset) => {
-    if (!window.confirm(`Delete Packing System "${p.name}"?`)) return;
+  const handleDeletePack = (p: PackagingPreset) => {
+    setDeletePackTarget(p);
+  };
+
+  const confirmDeletePack = async () => {
+    if (!deletePackTarget) return;
     try {
-      await deletePack(p.id).unwrap();
-      setPackNotice({ type: 'success', message: `Packing System "${p.name}" deleted.` });
+      await deletePack(deletePackTarget.id).unwrap();
+      setPackNotice({ type: 'success', message: `Packing System "${deletePackTarget.name}" deleted.` });
+      setDeletePackTarget(null);
     } catch (err: any) {
       setPackNotice({ type: 'error', message: err?.data?.message || 'Failed to delete Packing System.' });
+      setDeletePackTarget(null);
     }
   };
 
@@ -722,56 +737,20 @@ export const ProductSettingsPage: React.FC = () => {
                   </table>
                 </div>
 
-                {/* Pagination Bar */}
-                <div className="px-4 py-3 bg-slate-50/60 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 text-[11px] text-slate-500 font-medium">
-                    <span>
-                      Showing {(unitPagination.page - 1) * unitPagination.limit + 1}–
-                      {Math.min(unitPagination.page * unitPagination.limit, unitPagination.total)} of{' '}
-                      <strong className="text-dark">{unitPagination.total}</strong> units
-                    </span>
-                    <Select
-                      value={String(unitLimit)}
-                      onValueChange={(val) => {
-                        setUnitLimit(Number(val));
-                        setUnitPage(1);
-                      }}
-                    >
-                      <SelectTrigger className="w-28 h-8 bg-white text-[11px] font-bold">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="5">5 / page</SelectItem>
-                        <SelectItem value="10">10 / page</SelectItem>
-                        <SelectItem value="20">20 / page</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={unitPagination.page <= 1}
-                      onClick={() => setUnitPage((p) => Math.max(1, p - 1))}
-                      className="h-8 px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer flex items-center gap-1 text-xs font-bold"
-                    >
-                      <ChevronLeft className="h-3.5 w-3.5" />
-                      <span>Prev</span>
-                    </button>
-                    <span className="px-3 text-xs font-mono font-bold text-slate-700">
-                      Page {unitPagination.page} / {Math.max(1, unitPagination.totalPages)}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={unitPagination.page >= unitPagination.totalPages}
-                      onClick={() => setUnitPage((p) => p + 1)}
-                      className="h-8 px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer flex items-center gap-1 text-xs font-bold"
-                    >
-                      <span>Next</span>
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
+                {/* Global Pagination Bar */}
+                <Pagination
+                  currentPage={unitPagination.page}
+                  totalPages={unitPagination.totalPages}
+                  totalItems={unitPagination.total}
+                  itemsPerPage={unitLimit}
+                  noun="units"
+                  onPageChange={setUnitPage}
+                  onLimitChange={(lim) => {
+                    setUnitLimit(lim);
+                    setUnitPage(1);
+                  }}
+                  limits={[5, 10, 20, 50]}
+                />
               </>
             )}
           </div>
@@ -1233,38 +1212,40 @@ export const ProductSettingsPage: React.FC = () => {
                 })}
               </div>
 
-              {/* Packing System Pagination Bar */}
-              {packPagination.totalPages > 1 && (
-                <div className="bg-white rounded-2xl px-4 py-3 border border-slate-100 flex items-center justify-between">
-                  <span className="text-[11px] text-slate-500 font-medium">
-                    Showing page {packPagination.page} of {packPagination.totalPages} ({packPagination.total} Packing Systems)
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={packPagination.page <= 1}
-                      onClick={() => setPackPage((p) => Math.max(1, p - 1))}
-                      className="h-8 px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer flex items-center gap-1 text-xs font-bold"
-                    >
-                      <ChevronLeft className="h-3.5 w-3.5" />
-                      <span>Prev</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={packPagination.page >= packPagination.totalPages}
-                      onClick={() => setPackPage((p) => p + 1)}
-                      className="h-8 px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer flex items-center gap-1 text-xs font-bold"
-                    >
-                      <span>Next</span>
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              )}
+              {/* Global Packing System Pagination Bar */}
+              <div className="bg-white rounded-3xl border border-slate-100 overflow-hidden shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+                <Pagination
+                  currentPage={packPagination.page}
+                  totalPages={packPagination.totalPages}
+                  totalItems={packPagination.total}
+                  itemsPerPage={packLimit}
+                  noun="packing systems"
+                  onPageChange={setPackPage}
+                />
+              </div>
             </>
           )}
         </div>
       )}
+
+      {/* Global Delete Confirmation Modals */}
+      <DeleteConfirmModal
+        isOpen={Boolean(deleteUnitTarget)}
+        title="Delete Unit"
+        itemName={deleteUnitTarget?.nameEn}
+        isLoading={isDeletingUnit}
+        onConfirm={confirmDeleteUnit}
+        onCancel={() => setDeleteUnitTarget(null)}
+      />
+
+      <DeleteConfirmModal
+        isOpen={Boolean(deletePackTarget)}
+        title="Delete Packing System"
+        itemName={deletePackTarget?.name}
+        isLoading={isDeletingPack}
+        onConfirm={confirmDeletePack}
+        onCancel={() => setDeletePackTarget(null)}
+      />
     </div>
   );
 };

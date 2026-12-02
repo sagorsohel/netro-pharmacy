@@ -8,17 +8,23 @@ import {
   Phone,
   Eye,
 } from 'lucide-react';
+import { Pagination } from '../../components/common/Pagination';
 
 export const InvoicesPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(12);
 
   const { data: response, isLoading } = useGetPharmacyInvoicesQuery({
     search: search.trim() || undefined,
     status: statusFilter !== 'all' ? statusFilter : undefined,
+    page,
+    limit,
   });
 
   const invoices = response?.data || [];
+  const pagination = response?.pagination || { total: invoices.length, page: 1, limit, totalPages: 1 };
 
   return (
     <div className="space-y-6 select-none font-sans text-xs">
@@ -31,7 +37,7 @@ export const InvoicesPage: React.FC = () => {
               <span>Sales & Counter Invoices</span>
             </h1>
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-              {invoices.length} Invoices Recorded
+              {pagination.total} Invoices Recorded
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -55,7 +61,10 @@ export const InvoicesPage: React.FC = () => {
           <input
             type="text"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             placeholder="Search by invoice #, customer name or phone..."
             className="w-full h-9 pl-9 pr-4 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white"
           />
@@ -65,7 +74,10 @@ export const InvoicesPage: React.FC = () => {
           {(['all', 'Paid', 'Due'] as const).map((st) => (
             <button
               key={st}
-              onClick={() => setStatusFilter(st)}
+              onClick={() => {
+                setStatusFilter(st);
+                setPage(1);
+              }}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 statusFilter === st
                   ? 'bg-emerald-600 text-white shadow-2xs'
@@ -192,6 +204,20 @@ export const InvoicesPage: React.FC = () => {
             </table>
           </div>
         )}
+
+        <Pagination
+          currentPage={pagination.page}
+          totalPages={pagination.totalPages}
+          totalItems={pagination.total}
+          itemsPerPage={limit}
+          noun="invoices"
+          onPageChange={setPage}
+          onLimitChange={(lim) => {
+            setLimit(lim);
+            setPage(1);
+          }}
+          limits={[12, 20, 50]}
+        />
       </div>
     </div>
   );
