@@ -415,59 +415,73 @@ export const ProductSettingsPage: React.FC = () => {
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 select-none font-sans text-xs pb-12">
-      {/* Header + Tab Switcher */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-black text-dark tracking-tight flex items-center gap-2">
-            <SlidersHorizontal className="h-5 w-5 text-emerald-600" />
-            <span>Product Settings (প্রোডাক্ট সেটিংস)</span>
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Configure medicine units (Eng / বাংলা / Type) and multi-level Packing Systems (Per Pata, Per Box, Per Carton).
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="inline-flex items-center p-1 bg-slate-100 rounded-2xl border border-slate-200/80">
-            <button
-              type="button"
-              onClick={() => setActiveTab('units')}
-              className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
-                activeTab === 'units'
-                  ? 'bg-white text-emerald-700 shadow-sm'
-                  : 'text-slate-600 hover:text-dark'
-              }`}
-            >
-              <Ruler className="h-4 w-4" />
-              <span>Units (ইউনিট)</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800 font-mono">
-                {unitPagination.total}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('packing')}
-              className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
-                activeTab === 'packing'
-                  ? 'bg-white text-emerald-700 shadow-sm'
-                  : 'text-slate-600 hover:text-dark'
-              }`}
-            >
-              <Boxes className="h-4 w-4" />
-              <span>Packing System (প্যাকিং সিস্টেম)</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800 font-mono">
-                {packPagination.total}
-              </span>
-            </button>
+      {/* Header Row: Title on Top Left, Stock-In Action on Top Right */}
+      <div className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl font-black text-dark tracking-tight flex items-center gap-2">
+              <SlidersHorizontal className="h-5 w-5 text-emerald-600" />
+              <span>Product Settings (প্রোডাক্ট সেটিংস)</span>
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Configure medicine units (Eng / বাংলা / Type) and multi-level Packing Systems (Per Pata, Per Box, Per Carton).
+            </p>
           </div>
 
           <Link
             to="/inventory/stock-in"
-            className="h-9.5 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm shadow-emerald-600/20 transition-colors"
+            className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-2 shadow-sm shadow-emerald-600/25 transition-colors self-start sm:self-auto shrink-0 cursor-pointer"
           >
             <PlusCircle className="h-4 w-4" />
             <span>Stock-In Medicine</span>
           </Link>
+        </div>
+
+        {/* Clean Tab Switcher Row Directly Below Title */}
+        <div className="bg-white p-1.5 rounded-2xl border border-slate-100 shadow-[0_4px_20px_rgba(0,0,0,0.02)] inline-flex items-center gap-1.5 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setActiveTab('units')}
+            className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
+              activeTab === 'units'
+                ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/20'
+                : 'text-slate-600 hover:text-dark hover:bg-slate-50'
+            }`}
+          >
+            <Ruler className="h-4 w-4" />
+            <span>Units (ইউনিট)</span>
+            <span
+              className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
+                activeTab === 'units'
+                  ? 'bg-emerald-700 text-emerald-100'
+                  : 'bg-emerald-100 text-emerald-800'
+              }`}
+            >
+              {unitPagination.total}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('packing')}
+            className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
+              activeTab === 'packing'
+                ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/20'
+                : 'text-slate-600 hover:text-dark hover:bg-slate-50'
+            }`}
+          >
+            <Boxes className="h-4 w-4" />
+            <span>Packing System (প্যাকিং সিস্টেম)</span>
+            <span
+              className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
+                activeTab === 'packing'
+                  ? 'bg-emerald-700 text-emerald-100'
+                  : 'bg-emerald-100 text-emerald-800'
+              }`}
+            >
+              {packPagination.total}
+            </span>
+          </button>
         </div>
       </div>
 
