@@ -1,3 +1,4 @@
+import { PERMISSIONS } from '../../lib/permissions';
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAppSelector } from '../../store/hooks';
@@ -269,6 +270,15 @@ export const StaffPage: React.FC = () => {
                         >
                           {st.role}
                         </span>
+                        <div className="text-[10px] text-slate-400 mt-1 max-w-[220px] leading-snug">
+                          {st.role === 'owner' || st.role === 'manager'
+                            ? 'All pages'
+                            : !Array.isArray(st.permissions)
+                            ? 'All pages'
+                            : st.permissions.length === 0
+                            ? 'No pages'
+                            : st.permissions.map((k) => PERMISSIONS.find((p) => p.key === k)?.label || k).join(' · ')}
+                        </div>
                       </td>
 
                       {/* Phone */}

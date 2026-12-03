@@ -2,6 +2,7 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { useAppSelector } from "../../store/hooks";
 import { Store, ShoppingCart, PlusCircle, Calendar } from "lucide-react";
+import { canAccess } from "../../lib/permissions";
 
 export const PharmacyHeader: React.FC = () => {
   const { user, pharmacy } = useAppSelector((state) => state.auth);
@@ -44,6 +45,7 @@ export const PharmacyHeader: React.FC = () => {
         </div>
 
         {/* Quick POS Button */}
+        {canAccess(user, "pos") && (
         <Link
           to="/pos"
           className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm shadow-emerald-600/20 transition-all cursor-pointer"
@@ -51,8 +53,10 @@ export const PharmacyHeader: React.FC = () => {
           <ShoppingCart className="h-4 w-4" />
           <span className="hidden sm:inline">POS Counter</span>
         </Link>
+        )}
 
         {/* Stock-In Button */}
+        {canAccess(user, "stock_in") && (
         <Link
           to="/inventory/stock-in"
           className="hidden sm:flex h-9 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs items-center gap-1.5 transition-colors cursor-pointer"
@@ -60,6 +64,7 @@ export const PharmacyHeader: React.FC = () => {
           <PlusCircle className="h-4 w-4 text-emerald-600" />
           <span>Stock-In</span>
         </Link>
+        )}
 
         {/* User Card */}
         <div className="flex items-center gap-2 pl-2 border-l border-slate-100">

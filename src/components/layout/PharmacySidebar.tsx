@@ -2,6 +2,7 @@ import React from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import { logout } from '../../store/slices/authSlice';
+import { userPermissions, type PermissionKey } from '../../lib/permissions';
 import {
   LayoutGrid,
   ShoppingCart,
@@ -27,7 +28,22 @@ export const PharmacySidebar: React.FC = () => {
   const role = (user?.role || 'staff').toLowerCase();
   const isOwnerOrManager = role === 'owner' || role === 'manager';
 
-  const navItems = [
+  const allowed = userPermissions(user);
+  const pagePermission: Record<string, PermissionKey> = {
+    dashboard: 'dashboard',
+    pos: 'pos',
+    inventory: 'inventory',
+    'stock-in': 'stock_in',
+    purchases: 'purchases',
+    invoices: 'invoices',
+    customers: 'customers',
+    'profit-loss': 'profit_loss',
+    expenses: 'expenses',
+    suppliers: 'suppliers',
+    'product-settings': 'product_settings',
+  };
+
+  const allNavItems = [
     { id: 'dashboard', path: '/dashboard', label: 'Dashboard', icon: LayoutGrid },
     { id: 'pos', path: '/pos', label: 'POS Billing Counter', icon: ShoppingCart },
     { id: 'inventory', path: '/inventory', label: 'Medicine Stock', icon: Pill },
@@ -44,6 +60,8 @@ export const PharmacySidebar: React.FC = () => {
       : []),
     { id: 'settings', path: '/settings', label: 'Profile & Settings', icon: Settings },
   ];
+  // only the pages this staff member is allowed to use
+  const navItems = allNavItems.filter((item) => !pagePermission[item.id] || allowed.includes(pagePermission[item.id]));
 
   const handleSignOut = () => {
     dispatch(logout());

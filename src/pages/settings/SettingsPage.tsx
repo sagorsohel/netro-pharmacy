@@ -32,13 +32,14 @@ import {
   Package,
 } from 'lucide-react';
 import { DeleteConfirmModal } from '../../components/common/DeleteConfirmModal';
+import { StartFreshCard } from '../../components/settings/StartFreshCard';
 
 export const SettingsPage: React.FC = () => {
   const { user, pharmacy } = useAppSelector((state) => state.auth);
   const pharmacyId = pharmacy?.id || 1001;
 
   // Active Tab: 'profile' | 'packaging'
-  const [activeTab, setActiveTab] = useState<'profile' | 'packaging'>('packaging');
+  const [activeTab, setActiveTab] = useState<'profile' | 'packaging'>(() => (new URLSearchParams(window.location.search).get('tab') === 'profile' ? 'profile' : 'packaging'));
 
   // Change Password State
   const [changePassword, { isLoading: isChangingPass }] = useChangePasswordMutation();
@@ -899,6 +900,7 @@ export const SettingsPage: React.FC = () => {
               </form>
             </div>
           </div>
+          {user?.role === 'owner' && <StartFreshCard />}
         </div>
       )}
 

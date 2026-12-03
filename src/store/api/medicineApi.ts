@@ -141,6 +141,8 @@ export interface CreateMedicinePayload {
 export interface MedicineListResponse {
   success: boolean;
   data: Medicine[];
+  /** how many medicines are expired / expire within 90 days (ignores the expiry filter) */
+  expiryCounts?: { all: number; expired: number; soon: number };
   pagination: {
     total: number;
     page: number;
@@ -153,7 +155,7 @@ export const medicineApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getMedicines: builder.query<
       MedicineListResponse,
-      { page?: number; limit?: number; search?: string; category?: string; lowStock?: boolean } | void
+      { page?: number; limit?: number; search?: string; category?: string; lowStock?: boolean; expiry?: 'expired' | 'soon' | 'alert' | 'ok'; sort?: 'expiry' } | void
     >({
       query: (params) => ({
         url: '/medicines',

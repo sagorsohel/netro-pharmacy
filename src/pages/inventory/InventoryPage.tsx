@@ -31,14 +31,37 @@ import { Pagination } from '../../components/common/Pagination';
 import { DeleteConfirmModal } from '../../components/common/DeleteConfirmModal';
 import { RestockModal } from '../../components/inventory/RestockModal';
 import type { Medicine } from '../../store/api/medicineApi';
+import { canAccess } from '../../lib/permissions';
+
+type ExpiryTab = 'all' | 'alert' | 'soon' | 'expired';
+
+const localToday = () => {
+  const d = new Date();
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+};
+/** days until the expiry date (negative = already expired), null if no valid date */
+const daysLeft = (ymd?: string | null) => {
+  const m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return null;
+  return Math.round((new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime() - localToday()) / 86400000);
+};
+const fmtExp = (ymd?: string | null) => {
+  const m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return ymd || '—';
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+};
 
 export const InventoryPage: React.FC = () => {
-  const { pharmacy } = useAppSelector((state) => state.auth);
+  const { pharmacy, user } = useAppSelector((state) => state.auth);
   const pharmacyId = pharmacy?.id || 1001;
 
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [expiryTab, setExpiryTab] = useState<ExpiryTab>(() => {
+    const q = new URLSearchParams(window.location.search).get('expiry');
+    return q === 'expired' || q === 'soon' || q === 'alert' ? q : 'all';
+  });
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(12);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
@@ -56,6 +79,7 @@ export const InventoryPage: React.FC = () => {
     search: search.trim() || undefined,
     category: categoryFilter !== 'all' ? categoryFilter : undefined,
     lowStock: lowStockOnly ? true : undefined,
+    expiry: expiryTab !== 'all' ? expiryTab : undefined,
     page,
     limit,
   });
@@ -63,6 +87,7 @@ export const InventoryPage: React.FC = () => {
   const [deleteMedicine, { isLoading: isDeleting }] = useDeleteMedicineMutation();
   const medicines = response?.data || [];
   const pagination = response?.pagination || { total: medicines.length, page: 1, limit, totalPages: 1 };
+  const counts = response?.expiryCounts;
 
   const handleDelete = (id: string, name: string) => {
     setDeleteTarget({ id, name });
@@ -98,6 +123,7 @@ export const InventoryPage: React.FC = () => {
           </p>
         </div>
 
+        {canAccess(user, 'stock_in') && (
         <Link
           to="/inventory/stock-in"
           className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-2 shadow-sm shadow-emerald-600/25 transition-all self-start sm:self-auto cursor-pointer"
@@ -105,6 +131,7 @@ export const InventoryPage: React.FC = () => {
           <PlusCircle className="h-4 w-4" />
           <span>Stock-In New Medicine</span>
         </Link>
+        )}
       </div>
 
       {/* 2. Search & Filters Bar */}
@@ -164,6 +191,53 @@ export const InventoryPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Expiry tabs */}
+      <div className="flex flex-wrap items-center gap-2">
+        {(
+          [
+            { id: 'all', label: 'All medicines', n: counts?.all, cls: 'bg-emerald-600 text-white border-emerald-600', dot: '' },
+            { id: 'alert', label: 'Expiry alert (expired + 90 days)', n: counts ? counts.expired + counts.soon : undefined, cls: 'bg-amber-500 text-white border-amber-500', dot: 'bg-amber-400' },
+            { id: 'soon', label: 'Expiring within 90 days', n: counts?.soon, cls: 'bg-amber-500 text-white border-amber-500', dot: 'bg-amber-400' },
+            { id: 'expired', label: 'Expired', n: counts?.expired, cls: 'bg-rose-600 text-white border-rose-600', dot: 'bg-rose-500' },
+          ] as { id: ExpiryTab; label: string; n?: number; cls: string; dot: string }[]
+        ).map((t) => {
+          const active = expiryTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => {
+                setExpiryTab(t.id);
+                setPage(1);
+              }}
+              className={`h-9 px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                active ? t.cls : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {t.dot && !active && <span className={`h-2 w-2 rounded-full ${t.dot}`} />}
+              {t.label}
+              {t.n !== undefined && (
+                <span className={`px-1.5 rounded-md text-[10px] font-mono ${active ? 'bg-white/25' : 'bg-slate-100'}`}>{t.n}</span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {counts && counts.expired > 0 && expiryTab === 'all' && (
+        <button
+          type="button"
+          onClick={() => {
+            setExpiryTab('expired');
+            setPage(1);
+          }}
+          className="w-full text-left rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-700 font-semibold flex items-center gap-2 cursor-pointer hover:bg-rose-100/70"
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          {counts.expired} medicine(s) have expired — remove them from the shelf. Click to see the list.
+        </button>
+      )}
+
       {/* 3. Medicines Inventory Table */}
       <div className="bg-white rounded-3xl border border-slate-100 shadow-[0_4px_20px_rgba(0,0,0,0.02)] overflow-hidden">
         {isLoading ? (
@@ -194,9 +268,21 @@ export const InventoryPage: React.FC = () => {
                 {medicines.map((med) => {
                   const isLowStock = med.totalPieces <= med.minThresholdPieces;
                   const isOut = med.totalPieces <= 0;
+                  const dl = daysLeft(med.expiryDate);
+                  const isExpired = dl !== null && dl < 0;
+                  const isSoon = dl !== null && dl >= 0 && dl <= 90;
 
                   return (
-                    <tr key={med.id} className="hover:bg-slate-50/60 transition-colors">
+                    <tr
+                      key={med.id}
+                      className={`transition-colors ${
+                        isExpired
+                          ? 'bg-rose-50/80 hover:bg-rose-50 shadow-[inset_3px_0_0_#e11d48]'
+                          : isSoon
+                          ? 'bg-amber-50/70 hover:bg-amber-50 shadow-[inset_3px_0_0_#f59e0b]'
+                          : 'hover:bg-slate-50/60'
+                      }`}
+                    >
                       {/* Name & Generic */}
                       <td className="py-3 px-4">
                         <Link to={`/inventory/${med.id}`} className="font-bold text-dark text-xs hover:text-primary hover:underline inline-flex items-center gap-2">
@@ -263,10 +349,23 @@ export const InventoryPage: React.FC = () => {
                       {/* Batch & Expiry */}
                       <td className="py-3 px-4 text-[11px]">
                         <div className="font-mono text-slate-700 font-semibold">{med.batchNo}</div>
-                        <div className="text-slate-400 font-mono text-[10px] flex items-center gap-1 mt-0.5">
-                          <Calendar className="h-3 w-3 text-slate-300" />
-                          <span>Exp: {med.expiryDate}</span>
+                        <div
+                          className={`font-mono text-[10.5px] flex items-center gap-1 mt-0.5 ${
+                            isExpired ? 'text-rose-700 font-bold' : isSoon ? 'text-amber-700 font-bold' : 'text-slate-500'
+                          }`}
+                        >
+                          <Calendar className={`h-3 w-3 ${isExpired ? 'text-rose-500' : isSoon ? 'text-amber-500' : 'text-slate-300'}`} />
+                          <span>Exp: {fmtExp(med.expiryDate)}</span>
                         </div>
+                        {dl !== null && (isExpired || isSoon) && (
+                          <span
+                            className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[9.5px] font-black whitespace-nowrap ${
+                              isExpired ? 'bg-rose-600 text-white' : 'bg-amber-100 text-amber-800 border border-amber-200'
+                            }`}
+                          >
+                            {isExpired ? `EXPIRED ${Math.abs(dl)} day${Math.abs(dl) === 1 ? '' : 's'} ago` : dl === 0 ? 'Expires today' : `${dl} day${dl === 1 ? '' : 's'} left`}
+                          </span>
+                        )}
                       </td>
 
                       {/* Stock Status */}
@@ -282,6 +381,11 @@ export const InventoryPage: React.FC = () => {
                         >
                           {isOut ? 'Out of Stock' : isLowStock ? 'Low Stock' : 'In Stock'}
                         </span>
+                        {isExpired && (
+                          <div className="mt-1">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white">Expired</span>
+                          </div>
+                        )}
                       </td>
 
                       {/* Actions */}

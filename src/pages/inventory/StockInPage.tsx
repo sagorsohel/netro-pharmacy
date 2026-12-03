@@ -42,11 +42,12 @@ const num = (v: string) => {
   const n = parseFloat(v);
   return Number.isFinite(n) ? n : 0;
 };
-const inYears = (y: number) => {
+const inMonths = (m: number) => {
   const d = new Date();
-  d.setFullYear(d.getFullYear() + y);
+  d.setMonth(d.getMonth() + m);
   return localYmd(d);
 };
+const daysUntil = (ymd: string) => Math.ceil((new Date(`${ymd}T00:00:00`).getTime() - new Date(`${today()}T00:00:00`).getTime()) / 86400000);
 
 // ---------- small UI pieces ----------
 const inputCls =
@@ -158,7 +159,7 @@ export const StockInPage: React.FC = () => {
   const [sellStrip, setSellStrip] = useState('');
   const [sellBox, setSellBox] = useState('');
   const [batchNo, setBatchNo] = useState(`B-${Date.now().toString().slice(-6)}`);
-  const [expiryDate, setExpiryDate] = useState(inYears(2));
+  const [expiryDate, setExpiryDate] = useState('');
   const [minAlert, setMinAlert] = useState(100);
   const [maxDiscount, setMaxDiscount] = useState(''); // % — empty = no limit
 
@@ -293,6 +294,8 @@ export const StockInPage: React.FC = () => {
     if (skuMode === 'scan' && !scannedValid) return fail('The scanned barcode must be a valid 13-digit EAN-13 code.');
     if (totalBoxes <= 0) return fail(`Enter how many ${mainPackaging.toLowerCase()}es you bought.`);
     if (num(sellUnit) <= 0) return fail('Enter the selling price.');
+    if (!expiryDate) return fail('Enter the expiry date (মেয়াদ শেষের তারিখ) printed on the box.');
+    if (expiryDate < today()) return fail('This expiry date has already passed — check the date on the box.');
     if (buyBox <= 0 && bill <= 0) return fail('Enter the buying price (কেনা দাম) — without it profit cannot be worked out.');
     if (!supplierId) return fail('Choose the supplier you bought from (needed for the due ledger).');
     if (num(paid) > bill + 0.001) return fail('Paid amount cannot be more than the total bill.');
@@ -622,12 +625,48 @@ export const StockInPage: React.FC = () => {
                 )}
               </div>
             </div>
-            <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50/60 p-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 items-end">
+                <Field label="Expiry date (মেয়াদ শেষ)" required hint="Copy the EXP date printed on the box">
+                  <input
+                    type="date"
+                    className={`${inputCls} ${expiryDate ? '' : 'border-amber-300'}`}
+                    value={expiryDate}
+                    min={today()}
+                    onChange={(e) => setExpiryDate(e.target.value)}
+                  />
+                </Field>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { l: '6 months', m: 6 },
+                    { l: '1 year', m: 12 },
+                    { l: '2 years', m: 24 },
+                    { l: '3 years', m: 36 },
+                  ].map((o) => (
+                    <button
+                      key={o.m}
+                      type="button"
+                      onClick={() => setExpiryDate(inMonths(o.m))}
+                      className="px-2.5 py-1.5 rounded-lg border border-amber-200 bg-white text-[11px] font-semibold text-slate-600 hover:border-amber-400 cursor-pointer"
+                    >
+                      +{o.l}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {expiryDate && (
+                <p className={`text-[11px] font-semibold mt-2 ${daysUntil(expiryDate) <= 90 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                  {daysUntil(expiryDate) < 0
+                    ? 'Already expired!'
+                    : daysUntil(expiryDate) <= 90
+                    ? `Expires in ${daysUntil(expiryDate)} days — it will be highlighted in Medicine Stock.`
+                    : `Good for ${daysUntil(expiryDate)} days (${Math.floor(daysUntil(expiryDate) / 30)} months).`}
+                </p>
+              )}
+            </div>
+            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Field label="Batch no.">
                 <input className={`${inputCls} font-mono`} value={batchNo} onChange={(e) => setBatchNo(e.target.value)} />
-              </Field>
-              <Field label="Expiry date">
-                <input type="date" className={inputCls} value={expiryDate} min={today()} onChange={(e) => setExpiryDate(e.target.value)} />
               </Field>
               <Field label={`Low-stock alert (${unitLabel}s)`}>
                 <input type="number" min={0} className={inputCls} value={minAlert} onChange={(e) => setMinAlert(Math.max(0, Number(e.target.value) || 0))} />

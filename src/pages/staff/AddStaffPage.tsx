@@ -2,6 +2,15 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAppSelector } from '../../store/hooks';
 import { useCreateStaffMutation, type PharmacyRole } from '../../store/api/staffApi';
+import { PermissionPicker } from '../../components/staff/PermissionPicker';
+import type { PermissionKey } from '../../lib/permissions';
+
+// a sensible starting set of pages for each role (the owner can change it)
+const ROLE_DEFAULT_PAGES: Record<string, PermissionKey[]> = {
+  pharmacist: ['pos', 'inventory', 'invoices', 'customers'],
+  cashier: ['pos', 'invoices', 'customers'],
+  staff: ['pos'],
+};
 import {
   ArrowLeft,
   UserPlus,
@@ -34,6 +43,11 @@ export const AddStaffPage: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<PharmacyRole>('pharmacist');
+  const [pages, setPages] = useState<PermissionKey[]>(ROLE_DEFAULT_PAGES.pharmacist);
+  const chooseRole = (r: PharmacyRole) => {
+    setRole(r);
+    if (ROLE_DEFAULT_PAGES[r]) setPages(ROLE_DEFAULT_PAGES[r]);
+  };
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -56,6 +70,7 @@ export const AddStaffPage: React.FC = () => {
           phone: phone.trim(),
           email: email.trim() || null,
           role,
+          permissions: role === 'owner' || role === 'manager' ? null : pages,
           password: password.trim(),
         },
       }).unwrap();
@@ -165,7 +180,7 @@ export const AddStaffPage: React.FC = () => {
                   <button
                     key={r.id}
                     type="button"
-                    onClick={() => setRole(r.id)}
+                    onClick={() => chooseRole(r.id)}
                     className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
                       selected
                         ? 'border-emerald-500 bg-emerald-50/50 shadow-2xs'
@@ -184,6 +199,8 @@ export const AddStaffPage: React.FC = () => {
               })}
             </div>
           </div>
+
+          <PermissionPicker role={role} value={pages} onChange={setPages} />
 
           {/* Initial Password */}
           <div className="space-y-1 pt-2 border-t border-slate-100">

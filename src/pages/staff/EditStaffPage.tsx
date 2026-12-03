@@ -7,6 +7,8 @@ import {
   useResetStaffPasswordMutation,
   type PharmacyRole,
 } from '../../store/api/staffApi';
+import { PermissionPicker } from '../../components/staff/PermissionPicker';
+import { ALL_PERMISSION_KEYS, type PermissionKey } from '../../lib/permissions';
 import {
   ArrowLeft,
   Edit2,
@@ -21,7 +23,8 @@ import {
 export const EditStaffPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { pharmacy } = useAppSelector((state) => state.auth);
+  const { pharmacy, user: me } = useAppSelector((state) => state.auth);
+  const isSelf = me?.id === id;
   const pharmacyId = pharmacy?.id || 1001;
 
   const { data: response, isLoading: isFetching } = useGetStaffByIdQuery(
@@ -37,6 +40,7 @@ export const EditStaffPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<PharmacyRole>('pharmacist');
   const [isActive, setIsActive] = useState(true);
+  const [pages, setPages] = useState<PermissionKey[]>(ALL_PERMISSION_KEYS);
   const [newPassword, setNewPassword] = useState('');
 
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -49,6 +53,8 @@ export const EditStaffPage: React.FC = () => {
       setEmail(u.email || '');
       setRole(u.role || 'pharmacist');
       setIsActive(u.isActive !== undefined ? u.isActive : true);
+      // no saved list yet = older account with every page
+      setPages(Array.isArray(u.permissions) ? u.permissions.filter((k: string) => (ALL_PERMISSION_KEYS as string[]).includes(k)) : ALL_PERMISSION_KEYS);
     }
   }, [response]);
 
@@ -65,8 +71,8 @@ export const EditStaffPage: React.FC = () => {
           name: name.trim(),
           phone: phone.trim(),
           email: email.trim() || null,
-          role,
-          isActive,
+          // you can't change your own role, status or pages
+          ...(isSelf ? {} : { role, isActive, permissions: role === 'owner' || role === 'manager' ? null : pages }),
         },
       }).unwrap();
 
@@ -205,6 +211,8 @@ export const EditStaffPage: React.FC = () => {
                 </select>
               </div>
             </div>
+
+            {!isSelf && <PermissionPicker role={role} value={pages} onChange={setPages} />}
 
             <div className="space-y-1 pt-2 border-t border-slate-100">
               <label className="font-bold text-slate-700">

@@ -9,6 +9,8 @@ export interface CreateStaffPayload {
   email?: string | null;
   password: string;
   role: PharmacyRole;
+  /** pages this person may open; ignored for owner/manager */
+  permissions?: string[] | null;
 }
 
 export interface UpdateStaffPayload {
@@ -16,6 +18,7 @@ export interface UpdateStaffPayload {
   phone?: string;
   email?: string | null;
   role?: PharmacyRole;
+  permissions?: string[] | null;
   isActive?: boolean;
 }
 

@@ -17,6 +17,8 @@ export interface PharmacyUser {
   phone: string;
   email?: string | null;
   role: PharmacyRole;
+  /** pages this user may open (see lib/permissions.ts); owner/manager get all */
+  permissions?: string[] | null;
   avatar?: string;
 }
 

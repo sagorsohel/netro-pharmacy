@@ -1,3 +1,4 @@
+import { firstAllowedPath } from '../../lib/permissions';
 import React, { useState } from 'react';
 import { useNavigate, Navigate } from 'react-router-dom';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
@@ -65,7 +66,7 @@ export const LoginPage: React.FC = () => {
             pharmacy: response.pharmacy,
           })
         );
-        navigate('/dashboard');
+        navigate(firstAllowedPath(response.user));
       }
     } catch (err: any) {
       const msg =

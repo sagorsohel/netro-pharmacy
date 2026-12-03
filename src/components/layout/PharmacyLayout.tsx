@@ -2,10 +2,21 @@ import React, { useEffect, useRef } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { PharmacySidebar } from './PharmacySidebar';
 import { PharmacyHeader } from './PharmacyHeader';
+import { useAppDispatch } from '../../store/hooks';
+import { updateProfile } from '../../store/slices/authSlice';
+import { useGetPharmacyMeQuery } from '../../store/api/authApi';
 
 export const PharmacyLayout: React.FC = () => {
   const mainRef = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
+  const dispatch = useAppDispatch();
+
+  // the owner may change this user's pages at any time: refresh them on every app load / focus
+  const { data: me } = useGetPharmacyMeQuery(undefined, { refetchOnFocus: true, refetchOnMountOrArgChange: 60 });
+  useEffect(() => {
+    const u = me?.data?.user;
+    if (u) dispatch(updateProfile({ user: { role: u.role, name: u.name, permissions: u.permissions ?? null } }));
+  }, [me, dispatch]);
 
   // every new page starts at the top of the content area
   useEffect(() => {

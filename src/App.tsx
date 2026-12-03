@@ -1,6 +1,7 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useAppSelector } from './store/hooks';
+import { canAccess, firstAllowedPath, type PermissionKey } from './lib/permissions';
 
 // Layout
 import { PharmacyLayout } from './components/layout/PharmacyLayout';
@@ -38,6 +39,20 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
   return <>{children}</>;
 };
 
+/** Opens the page only when this staff member has the permission; otherwise goes to a page they may use */
+const Allow: React.FC<{ k: PermissionKey; children: React.ReactNode }> = ({ k, children }) => {
+  const user = useAppSelector((state) => state.auth.user);
+  if (!canAccess(user, k)) return <Navigate to={firstAllowedPath(user)} replace />;
+  return <>{children}</>;
+};
+
+/** Staff management: owner and manager only */
+const OwnerOrManager: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const user = useAppSelector((state) => state.auth.user);
+  if (user?.role !== 'owner' && user?.role !== 'manager') return <Navigate to={firstAllowedPath(user)} replace />;
+  return <>{children}</>;
+};
+
 export const App: React.FC = () => {
   return (
     <BrowserRouter>
@@ -53,27 +68,27 @@ export const App: React.FC = () => {
             </ProtectedRoute>
           }
         >
-          <Route path="/dashboard" element={<DashboardPage />} />
-          <Route path="/pos" element={<POSPage />} />
-          <Route path="/inventory" element={<InventoryPage />} />
-          <Route path="/inventory/stock-in" element={<StockInPage />} />
-          <Route path="/inventory/edit/:id" element={<EditMedicinePage />} />
-          <Route path="/inventory/:id" element={<MedicineDetailsPage />} />
-          <Route path="/purchases" element={<PurchaseHistoryPage />} />
-          <Route path="/profit-loss" element={<ProfitLossPage />} />
-          <Route path="/expenses" element={<ExpensesPage />} />
-          <Route path="/customers" element={<CustomersPage />} />
-          <Route path="/customers/:id" element={<CustomerDetailsPage />} />
-          <Route path="/invoices" element={<InvoicesPage />} />
-          <Route path="/invoices/:id" element={<InvoiceDetailsPage />} />
-          <Route path="/staff" element={<StaffPage />} />
-          <Route path="/staff/new" element={<AddStaffPage />} />
-          <Route path="/staff/edit/:id" element={<EditStaffPage />} />
-          <Route path="/suppliers" element={<SuppliersPage />} />
-          <Route path="/suppliers/new" element={<AddSupplierPage />} />
-          <Route path="/suppliers/edit/:id" element={<EditSupplierPage />} />
-          <Route path="/suppliers/:id" element={<SupplierDetailsPage />} />
-          <Route path="/product-settings" element={<ProductSettingsPage />} />
+          <Route path="/dashboard" element={<Allow k="dashboard"><DashboardPage /></Allow>} />
+          <Route path="/pos" element={<Allow k="pos"><POSPage /></Allow>} />
+          <Route path="/inventory" element={<Allow k="inventory"><InventoryPage /></Allow>} />
+          <Route path="/inventory/stock-in" element={<Allow k="stock_in"><StockInPage /></Allow>} />
+          <Route path="/inventory/edit/:id" element={<Allow k="inventory"><EditMedicinePage /></Allow>} />
+          <Route path="/inventory/:id" element={<Allow k="inventory"><MedicineDetailsPage /></Allow>} />
+          <Route path="/purchases" element={<Allow k="purchases"><PurchaseHistoryPage /></Allow>} />
+          <Route path="/profit-loss" element={<Allow k="profit_loss"><ProfitLossPage /></Allow>} />
+          <Route path="/expenses" element={<Allow k="expenses"><ExpensesPage /></Allow>} />
+          <Route path="/customers" element={<Allow k="customers"><CustomersPage /></Allow>} />
+          <Route path="/customers/:id" element={<Allow k="customers"><CustomerDetailsPage /></Allow>} />
+          <Route path="/invoices" element={<Allow k="invoices"><InvoicesPage /></Allow>} />
+          <Route path="/invoices/:id" element={<Allow k="invoices"><InvoiceDetailsPage /></Allow>} />
+          <Route path="/staff" element={<OwnerOrManager><StaffPage /></OwnerOrManager>} />
+          <Route path="/staff/new" element={<OwnerOrManager><AddStaffPage /></OwnerOrManager>} />
+          <Route path="/staff/edit/:id" element={<OwnerOrManager><EditStaffPage /></OwnerOrManager>} />
+          <Route path="/suppliers" element={<Allow k="suppliers"><SuppliersPage /></Allow>} />
+          <Route path="/suppliers/new" element={<Allow k="suppliers"><AddSupplierPage /></Allow>} />
+          <Route path="/suppliers/edit/:id" element={<Allow k="suppliers"><EditSupplierPage /></Allow>} />
+          <Route path="/suppliers/:id" element={<Allow k="suppliers"><SupplierDetailsPage /></Allow>} />
+          <Route path="/product-settings" element={<Allow k="product_settings"><ProductSettingsPage /></Allow>} />
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
 

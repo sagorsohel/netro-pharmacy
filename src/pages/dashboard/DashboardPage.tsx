@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { useAppSelector } from '../../store/hooks';
 import { useGetOverviewQuery, type PharmacyOverview } from '../../store/api/reportApi';
+import { canAccess } from '../../lib/permissions';
 
 // ---------- helpers ----------
 const n = (v: unknown) => {
@@ -371,24 +372,30 @@ export const DashboardPage: React.FC = () => {
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
+            {canAccess(user, 'pos') && (
             <Link
               to="/pos"
               className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-sm shadow-emerald-600/20"
             >
               <ShoppingCart className="h-3.5 w-3.5" /> New sale
             </Link>
+            )}
+            {canAccess(user, 'stock_in') && (
             <Link
               to="/inventory/stock-in"
               className="h-9 px-3.5 rounded-xl bg-white border border-slate-200 hover:border-emerald-300 text-slate-700 font-bold text-xs inline-flex items-center gap-1.5"
             >
               <PlusCircle className="h-3.5 w-3.5" /> Add medicine
             </Link>
+            )}
+            {canAccess(user, 'expenses') && (
             <Link
               to="/expenses"
               className="h-9 px-3.5 rounded-xl bg-white border border-slate-200 hover:border-emerald-300 text-slate-700 font-bold text-xs inline-flex items-center gap-1.5"
             >
               <Wallet className="h-3.5 w-3.5" /> Add expense
             </Link>
+            )}
           </div>
         </div>
 
@@ -566,7 +573,7 @@ export const DashboardPage: React.FC = () => {
                   sub: `${o.stock.expiringSoon} in 90 days · ${o.stock.expired} expired`,
                   tone: o.stock.expired > 0 ? 'text-rose-600' : 'text-slate-800',
                   chip: 'bg-rose-50 text-rose-500',
-                  to: '/inventory',
+                  to: '/inventory?expiry=alert',
                 },
                 {
                   icon: Users,
