@@ -9,12 +9,15 @@ import {
   Boxes,
   CalendarClock,
   Coins,
+  CreditCard,
   Loader2,
   PackagePlus,
+  PieChart,
   Pill,
   PlusCircle,
   Receipt,
   ShoppingCart,
+  TrendingUp,
   Trophy,
   Truck,
   UserRound,
@@ -24,19 +27,25 @@ import {
 import { useAppSelector } from '../../store/hooks';
 import { useGetOverviewQuery, type PharmacyOverview } from '../../store/api/reportApi';
 
+// ---------- helpers ----------
 const n = (v: unknown) => {
   const x = Number(v);
   return Number.isFinite(x) ? x : 0;
 };
 const tk = (v: unknown, digits = 0) => `৳${n(v).toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 const signedTk = (v: number) => `${v < 0 ? '−' : ''}${tk(Math.abs(v))}`;
+const short = (v: number) => {
+  const a = Math.abs(v);
+  const s = a >= 100000 ? `${(a / 100000).toFixed(1)}L` : a >= 1000 ? `${(a / 1000).toFixed(a >= 10000 ? 0 : 1)}k` : `${Math.round(a)}`;
+  return `${v < 0 ? '−' : ''}${s}`;
+};
 const monthShort = (key: string) => {
   const [y, m] = key.split('-').map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString('en-GB', { month: 'short' });
 };
+const dayLabel = (key: string) => new Date(`${key}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
 const timeAgo = (iso: string) => {
-  const diff = Date.now() - new Date(iso).getTime();
-  const min = Math.round(diff / 60000);
+  const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
   if (min < 1) return 'just now';
   if (min < 60) return `${min} min ago`;
   const h = Math.round(min / 60);
@@ -48,30 +57,220 @@ const greeting = () => {
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 };
 
+const PALETTE = ['#10b981', '#38bdf8', '#f59e0b', '#a78bfa', '#fb7185', '#2dd4bf', '#94a3b8', '#facc15'];
+
+// ---------- building blocks ----------
 const Card: React.FC<{ className?: string; children: React.ReactNode }> = ({ className = '', children }) => (
-  <div className={`bg-white rounded-3xl border border-slate-100 shadow-[0_4px_20px_rgba(0,0,0,0.02)] ${className}`}>{children}</div>
+  <div className={`rounded-3xl border border-slate-100/80 bg-white/90 shadow-[0_2px_16px_rgba(15,23,42,0.04)] ${className}`}>{children}</div>
 );
 
-const SectionTitle: React.FC<{ icon: React.ElementType; title: string; to?: string; link?: string }> = ({ icon: Icon, title, to, link }) => (
-  <div className="flex items-center justify-between mb-3">
-    <h3 className="text-sm font-black flex items-center gap-2">
-      <Icon className="h-4 w-4 text-primary" /> {title}
-    </h3>
+const Title: React.FC<{ icon: React.ElementType; title: string; hint?: string; to?: string; link?: string; tone?: string }> = ({
+  icon: Icon,
+  title,
+  hint,
+  to,
+  link,
+  tone = 'bg-emerald-50 text-emerald-600',
+}) => (
+  <div className="flex items-start justify-between gap-2 mb-3">
+    <div className="flex items-center gap-2.5">
+      <span className={`h-8 w-8 rounded-xl flex items-center justify-center ${tone}`}>
+        <Icon className="h-4 w-4" />
+      </span>
+      <div>
+        <h3 className="text-[13px] font-black text-slate-800 leading-tight">{title}</h3>
+        {hint && <p className="text-[10.5px] text-slate-400">{hint}</p>}
+      </div>
+    </div>
     {to && (
-      <Link to={to} className="text-[11px] font-semibold text-primary hover:underline inline-flex items-center gap-1">
+      <Link to={to} className="text-[11px] font-semibold text-emerald-700 hover:underline inline-flex items-center gap-1 shrink-0 mt-1">
         {link || 'View all'} <ArrowRight className="h-3 w-3" />
       </Link>
     )}
   </div>
 );
 
-/** 12-month sales vs net profit */
-const TrendChart: React.FC<{ data: PharmacyOverview['trend'] }> = ({ data }) => {
+/** Donut chart with legend */
+const Donut: React.FC<{ data: { label: string; value: number; color: string }[]; center: React.ReactNode; empty?: string }> = ({ data, center, empty }) => {
+  const total = data.reduce((a, d) => a + Math.max(0, d.value), 0);
+  const [hover, setHover] = useState<number | null>(null);
+  if (total <= 0) return <p className="text-xs text-slate-400 py-10 text-center">{empty || 'No data yet.'}</p>;
+  const R = 52;
+  const C = 2 * Math.PI * R;
+  let offset = 0;
+  return (
+    <div className="flex items-center gap-4">
+      <div className="relative shrink-0">
+        <svg viewBox="0 0 140 140" className="h-36 w-36 -rotate-90">
+          <circle cx="70" cy="70" r={R} fill="none" stroke="#f1f5f9" strokeWidth="18" />
+          {data.map((d, i) => {
+            const len = (Math.max(0, d.value) / total) * C;
+            const el = (
+              <circle
+                key={d.label}
+                cx="70"
+                cy="70"
+                r={R}
+                fill="none"
+                stroke={d.color}
+                strokeWidth={hover === i ? 22 : 18}
+                strokeDasharray={`${Math.max(0, len - 1.5)} ${C}`}
+                strokeDashoffset={-offset}
+                onMouseEnter={() => setHover(i)}
+                onMouseLeave={() => setHover(null)}
+                style={{ transition: 'stroke-width .15s' }}
+              />
+            );
+            offset += len;
+            return el;
+          })}
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-6">
+          {hover !== null ? (
+            <>
+              <span className="text-[10px] text-slate-400 leading-tight">{data[hover].label}</span>
+              <span className="text-sm font-black font-mono">{tk(data[hover].value)}</span>
+              <span className="text-[10px] text-slate-400">{((data[hover].value / total) * 100).toFixed(0)}%</span>
+            </>
+          ) : (
+            center
+          )}
+        </div>
+      </div>
+      <div className="flex-1 min-w-0 space-y-1.5">
+        {data.map((d, i) => (
+          <div
+            key={d.label}
+            className={`flex items-center gap-2 text-[11.5px] rounded-lg px-1.5 py-0.5 ${hover === i ? 'bg-slate-50' : ''}`}
+            onMouseEnter={() => setHover(i)}
+            onMouseLeave={() => setHover(null)}
+          >
+            <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: d.color }} />
+            <span className="flex-1 min-w-0 truncate text-slate-600">{d.label}</span>
+            <span className="font-mono font-semibold text-slate-800">{short(d.value)}</span>
+            <span className="text-[10px] text-slate-400 w-8 text-right">{((Math.max(0, d.value) / total) * 100).toFixed(0)}%</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+/** Horizontal bars */
+const HBars: React.FC<{ rows: { label: string; value: number; sub?: string; color?: string }[]; empty: string }> = ({ rows, empty }) => {
+  const max = Math.max(1, ...rows.map((r) => r.value));
+  if (!rows.length) return <p className="text-xs text-slate-400 py-8 text-center">{empty}</p>;
+  return (
+    <div className="space-y-2.5">
+      {rows.map((r, i) => (
+        <div key={r.label}>
+          <div className="flex justify-between gap-2 text-[11.5px]">
+            <span className="font-semibold text-slate-700 truncate">{r.label}</span>
+            <span className="font-mono font-bold text-slate-800 shrink-0">{tk(r.value)}</span>
+          </div>
+          {r.sub && <div className="text-[10px] text-slate-400">{r.sub}</div>}
+          <div className="h-2 rounded-full bg-slate-100 mt-1 overflow-hidden">
+            <div className="h-full rounded-full" style={{ width: `${Math.max(2, (r.value / max) * 100)}%`, background: r.color || PALETTE[i % PALETTE.length] }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+/** Smooth area chart: daily sales + gross profit (last 30 days) */
+const AreaChart: React.FC<{ data: PharmacyOverview['daily'] }> = ({ data }) => {
   const [hover, setHover] = useState<number | null>(null);
   const W = 720;
-  const H = 210;
-  const padL = 48;
-  const padB = 24;
+  const H = 200;
+  const padL = 40;
+  const padR = 8;
+  const padT = 10;
+  const padB = 22;
+  const max = Math.max(1, ...data.map((d) => Math.max(d.revenue, d.grossProfit)));
+  const min = Math.min(0, ...data.map((d) => d.grossProfit));
+  const span = max - min || 1;
+  const x = (i: number) => padL + (i * (W - padL - padR)) / Math.max(1, data.length - 1);
+  const y = (v: number) => padT + ((max - v) / span) * (H - padT - padB);
+  const path = (key: 'revenue' | 'grossProfit') =>
+    data
+      .map((d, i) => {
+        if (i === 0) return `M ${x(i)} ${y(d[key])}`;
+        const cx = (x(i - 1) + x(i)) / 2;
+        return `C ${cx} ${y(data[i - 1][key])}, ${cx} ${y(d[key])}, ${x(i)} ${y(d[key])}`;
+      })
+      .join(' ');
+  const total = data.reduce((a, d) => a + d.revenue, 0);
+  if (total <= 0) return <p className="text-xs text-slate-400 py-16 text-center">No sales in the last 30 days.</p>;
+  const salesLine = path('revenue');
+  const profitLine = path('grossProfit');
+  const base = y(Math.max(0, min));
+  const h = hover !== null ? data[hover] : null;
+  const slotW = (W - padL - padR) / data.length;
+
+  return (
+    <div className="relative">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-52" onMouseLeave={() => setHover(null)}>
+        <defs>
+          <linearGradient id="salesFill" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stopColor="#10b981" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="#10b981" stopOpacity="0" />
+          </linearGradient>
+          <linearGradient id="profitFill" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {[max, max / 2, 0].map((t) => (
+          <g key={t}>
+            <line x1={padL} x2={W - padR} y1={y(t)} y2={y(t)} stroke="#f1f5f9" />
+            <text x={padL - 6} y={y(t) + 3} textAnchor="end" fontSize="10" fill="#94a3b8">
+              {short(t)}
+            </text>
+          </g>
+        ))}
+        <path d={`${salesLine} L ${x(data.length - 1)} ${base} L ${x(0)} ${base} Z`} fill="url(#salesFill)" />
+        <path d={`${profitLine} L ${x(data.length - 1)} ${base} L ${x(0)} ${base} Z`} fill="url(#profitFill)" />
+        <path d={salesLine} fill="none" stroke="#10b981" strokeWidth="2.5" />
+        <path d={profitLine} fill="none" stroke="#38bdf8" strokeWidth="2" strokeDasharray="5 4" />
+        {data.map((d, i) =>
+          i % 5 === 0 || i === data.length - 1 ? (
+            <text key={d.date} x={x(i)} y={H - 6} textAnchor="middle" fontSize="10" fill="#94a3b8">
+              {dayLabel(d.date)}
+            </text>
+          ) : null
+        )}
+        {h && hover !== null && (
+          <g>
+            <line x1={x(hover)} x2={x(hover)} y1={padT} y2={H - padB} stroke="#cbd5e1" strokeDasharray="3 3" />
+            <circle cx={x(hover)} cy={y(h.revenue)} r="4.5" fill="#10b981" stroke="white" strokeWidth="2" />
+            <circle cx={x(hover)} cy={y(h.grossProfit)} r="4" fill="#38bdf8" stroke="white" strokeWidth="2" />
+          </g>
+        )}
+        {data.map((d, i) => (
+          <rect key={`h-${d.date}`} x={x(i) - slotW / 2} y={padT} width={slotW} height={H - padT - padB} fill="transparent" onMouseEnter={() => setHover(i)} />
+        ))}
+      </svg>
+      {h && (
+        <div className="absolute top-0 right-0 rounded-xl bg-slate-800 text-white text-[11px] px-3 py-2 shadow-lg pointer-events-none">
+          <div className="font-bold">{new Date(`${h.date}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' })}</div>
+          <div>
+            Sales {tk(h.revenue)} · {h.invoices} invoices
+          </div>
+          <div className="text-sky-300">Gross profit {signedTk(h.grossProfit)}</div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** 12-month bars: sales vs net profit */
+const MonthBars: React.FC<{ data: PharmacyOverview['trend'] }> = ({ data }) => {
+  const [hover, setHover] = useState<number | null>(null);
+  const W = 720;
+  const H = 190;
+  const padL = 40;
+  const padB = 22;
   const padT = 8;
   const max = Math.max(1, ...data.map((d) => Math.max(d.revenue, d.profit)));
   const min = Math.min(0, ...data.map((d) => d.profit));
@@ -79,34 +278,36 @@ const TrendChart: React.FC<{ data: PharmacyOverview['trend'] }> = ({ data }) => 
   const y = (v: number) => padT + ((max - v) / span) * (H - padT - padB);
   const zero = y(0);
   const slot = (W - padL) / data.length;
-  const bw = Math.min(18, slot * 0.32);
+  const bw = Math.min(16, slot * 0.3);
   const h = hover !== null ? data[hover] : null;
-  // hide the negative label when it would sit on top of the 0 line label
-  const ticks = [max, max / 2, 0, ...(min < 0 && y(min) - y(0) > 14 ? [min] : [])];
-
   return (
     <div className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-52" onMouseLeave={() => setHover(null)}>
-        {ticks.map((t) => (
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-48" onMouseLeave={() => setHover(null)}>
+        {[max, max / 2, 0].map((t) => (
           <g key={t}>
-            <line x1={padL} x2={W} y1={y(t)} y2={y(t)} stroke={t === 0 ? '#cbd5e1' : '#f1f5f9'} />
-            <text x={padL - 8} y={y(t) + 3} textAnchor="end" fontSize="10" fill="#94a3b8">
-              {Math.abs(t) >= 1000 ? `${Math.round(t / 1000)}k` : Math.round(t)}
+            <line x1={padL} x2={W} y1={y(t)} y2={y(t)} stroke={t === 0 ? '#e2e8f0' : '#f1f5f9'} />
+            <text x={padL - 6} y={y(t) + 3} textAnchor="end" fontSize="10" fill="#94a3b8">
+              {short(t)}
             </text>
           </g>
         ))}
         {data.map((d, i) => {
-          const x = padL + i * slot + slot / 2;
-          const salesTop = y(d.revenue);
-          const pTop = Math.min(y(d.profit), zero);
-          const pH = Math.max(1.5, Math.abs(y(d.profit) - zero));
+          const cx = padL + i * slot + slot / 2;
           const dim = hover !== null && hover !== i;
           return (
             <g key={d.month} onMouseEnter={() => setHover(i)}>
-              <rect x={padL + i * slot} y={padT} width={slot} height={H - padT - padB} fill="transparent" />
-              <rect x={x - bw - 1} y={salesTop} width={bw} height={Math.max(1.5, zero - salesTop)} rx={4} fill="#c7e9d5" opacity={dim ? 0.5 : 1} />
-              <rect x={x + 1} y={pTop} width={bw} height={pH} rx={4} fill={d.profit >= 0 ? '#008A3D' : '#e11d48'} opacity={dim ? 0.5 : 1} />
-              <text x={x} y={H - 7} textAnchor="middle" fontSize="10" fill="#94a3b8">
+              <rect x={padL + i * slot} y={padT} width={slot} height={H - padT - padB} fill={hover === i ? '#f8fafc' : 'transparent'} rx={8} />
+              <rect x={cx - bw - 1} y={y(d.revenue)} width={bw} height={Math.max(1.5, zero - y(d.revenue))} rx={5} fill="#a7f3d0" opacity={dim ? 0.5 : 1} />
+              <rect
+                x={cx + 1}
+                y={Math.min(y(d.profit), zero)}
+                width={bw}
+                height={Math.max(1.5, Math.abs(y(d.profit) - zero))}
+                rx={5}
+                fill={d.profit >= 0 ? '#10b981' : '#fb7185'}
+                opacity={dim ? 0.5 : 1}
+              />
+              <text x={cx} y={H - 6} textAnchor="middle" fontSize="10" fill="#94a3b8">
                 {monthShort(d.month)}
               </text>
             </g>
@@ -114,10 +315,8 @@ const TrendChart: React.FC<{ data: PharmacyOverview['trend'] }> = ({ data }) => 
         })}
       </svg>
       {h && (
-        <div className="absolute top-0 right-0 rounded-xl bg-dark text-white text-[11px] px-3 py-2 shadow-lg pointer-events-none space-y-0.5">
-          <div className="font-bold">
-            {new Date(`${h.month}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}
-          </div>
+        <div className="absolute top-0 right-0 rounded-xl bg-slate-800 text-white text-[11px] px-3 py-2 shadow-lg pointer-events-none space-y-0.5">
+          <div className="font-bold">{new Date(`${h.month}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</div>
           <div>
             Sales {tk(h.revenue)} · {h.invoices} invoices
           </div>
@@ -133,394 +332,483 @@ const TrendChart: React.FC<{ data: PharmacyOverview['trend'] }> = ({ data }) => 
   );
 };
 
+// ---------- page ----------
 export const DashboardPage: React.FC = () => {
   const { user, pharmacy } = useAppSelector((state) => state.auth);
   const { data, isLoading, isError, refetch } = useGetOverviewQuery();
   const o = data?.data;
 
   const topSellerMax = useMemo(() => Math.max(1, ...(o?.sellers || []).map((s) => s.revenue)), [o]);
-  const topMedMax = useMemo(() => Math.max(1, ...(o?.topMedicines || []).map((m) => m.revenue)), [o]);
-
-  const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+  const last30 = useMemo(
+    () => (o?.daily || []).reduce((a, d) => ({ sales: a.sales + d.revenue, profit: a.profit + d.grossProfit }), { sales: 0, profit: 0 }),
+    [o]
+  );
+  const dateText = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'long' });
 
   return (
-    <div className="max-w-7xl mx-auto space-y-5 pb-16 text-dark font-sans">
-      {/* Hero */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#008A3D] via-[#00753a] to-[#0b3b2a] text-white p-6 sm:p-7">
-        <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/10" />
-        <div className="absolute right-24 -bottom-24 h-56 w-56 rounded-full bg-white/5" />
-        <div className="relative flex flex-col lg:flex-row lg:items-end justify-between gap-5">
-          <div>
-            <div className="text-[11px] font-semibold text-emerald-100/90">{today}</div>
-            <h1 className="text-2xl font-black tracking-tight mt-1">
-              {greeting()}, {user?.name?.split(' ')[0] || 'there'} 👋
-            </h1>
-            <p className="text-sm text-emerald-50/90 mt-1">{pharmacy?.name || 'Netro Pharmacy'} — overview of everything since you started.</p>
-            {o && (
-              <div className="mt-3 inline-flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-white/12 px-3.5 py-2 text-[11.5px] backdrop-blur-sm">
-                <span className="font-semibold">Today:</span>
-                <span>{tk(o.today.sales)} sales</span>
-                <span className="opacity-50">•</span>
-                <span>{o.today.invoices} invoices</span>
-                <span className="opacity-50">•</span>
-                <span>{signedTk(o.today.grossProfit)} gross profit</span>
+    <div className="max-w-7xl mx-auto pb-16 text-slate-800 font-sans">
+      {/* soft page backdrop */}
+      <div className="rounded-[2rem] bg-gradient-to-b from-emerald-50/70 via-sky-50/40 to-transparent p-3 sm:p-4 space-y-4">
+        {/* Compact header (replaces the big banner) */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 rounded-2xl bg-white/80 border border-white px-4 py-3 shadow-[0_2px_12px_rgba(15,23,42,0.03)]">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="h-10 w-10 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-black shrink-0">
+              {(user?.name || 'U').slice(0, 1).toUpperCase()}
+            </span>
+            <div className="min-w-0">
+              <div className="text-sm font-black truncate">
+                {greeting()}, {user?.name?.split(' ')[0] || 'there'} 👋
               </div>
-            )}
+              <div className="text-[11px] text-slate-500 truncate">
+                {pharmacy?.name || 'Pharmacy'} · {dateText}
+                {o && (
+                  <>
+                    {' · '}
+                    <span className="font-semibold text-emerald-700">today {tk(o.today.sales)}</span> from {o.today.invoices} invoices
+                  </>
+                )}
+              </div>
+            </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Link to="/pos" className="h-10 px-4 rounded-xl bg-white text-[#00753a] font-black text-xs inline-flex items-center gap-2 shadow-lg hover:bg-emerald-50">
-              <ShoppingCart className="h-4 w-4" /> New sale
-            </Link>
-            <Link to="/inventory/stock-in" className="h-10 px-4 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 font-bold text-xs inline-flex items-center gap-2">
-              <PlusCircle className="h-4 w-4" /> Add medicine
-            </Link>
-            <Link to="/expenses" className="h-10 px-4 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 font-bold text-xs inline-flex items-center gap-2">
-              <Wallet className="h-4 w-4" /> Add expense
-            </Link>
-          </div>
-        </div>
-      </div>
-
-      {isLoading ? (
-        <div className="h-72 flex items-center justify-center text-slate-400">
-          <Loader2 className="h-6 w-6 animate-spin" />
-        </div>
-      ) : isError || !o ? (
-        <Card className="p-6 text-center">
-          <AlertTriangle className="h-6 w-6 text-rose-500 mx-auto" />
-          <p className="text-sm font-semibold mt-2">Could not load the dashboard.</p>
-          <button type="button" onClick={() => refetch()} className="mt-3 text-xs font-bold text-primary hover:underline cursor-pointer">
-            Try again
-          </button>
-        </Card>
-      ) : (
-        <>
-          {/* All-time headline numbers */}
-          <div>
-            <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400 mb-2 px-1">All-time totals</div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-              <Link to="/invoices" className="group">
-                <Card className="p-5 h-full group-hover:border-primary/30 transition">
-                  <div className="flex items-start justify-between">
-                    <span className="h-10 w-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
-                      <Receipt className="h-5 w-5" />
-                    </span>
-                    <ArrowUpRight className="h-4 w-4 text-slate-300 group-hover:text-primary" />
-                  </div>
-                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mt-3">Total sales</div>
-                  <div className="text-2xl font-black font-mono mt-0.5">{tk(o.totals.sales)}</div>
-                  <div className="text-[11px] text-slate-500 mt-1">
-                    {o.totals.invoices.toLocaleString()} invoices · {o.totals.piecesSold.toLocaleString()} items sold
-                  </div>
-                </Card>
-              </Link>
-
-              <Link to="/purchases" className="group">
-                <Card className="p-5 h-full group-hover:border-amber-300/60 transition">
-                  <div className="flex items-start justify-between">
-                    <span className="h-10 w-10 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center">
-                      <Truck className="h-5 w-5" />
-                    </span>
-                    <ArrowUpRight className="h-4 w-4 text-slate-300 group-hover:text-amber-600" />
-                  </div>
-                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mt-3">Total purchases</div>
-                  <div className="text-2xl font-black font-mono mt-0.5">{tk(o.totals.purchases)}</div>
-                  <div className="text-[11px] text-slate-500 mt-1">
-                    Paid {tk(o.totals.paidToSuppliers)} ·{' '}
-                    <span className={o.totals.supplierDue > 0 ? 'text-rose-600 font-semibold' : ''}>Due {tk(o.totals.supplierDue)}</span>
-                  </div>
-                </Card>
-              </Link>
-
-              <Link to="/profit-loss" className="group">
-                <Card className={`p-5 h-full transition ${o.totals.netProfit >= 0 ? 'bg-emerald-50/60 border-emerald-100' : 'bg-rose-50/60 border-rose-100'}`}>
-                  <div className="flex items-start justify-between">
-                    <span
-                      className={`h-10 w-10 rounded-2xl flex items-center justify-center ${
-                        o.totals.netProfit >= 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-600'
-                      }`}
-                    >
-                      {o.totals.netProfit >= 0 ? <ArrowUpRight className="h-5 w-5" /> : <ArrowDownRight className="h-5 w-5" />}
-                    </span>
-                    <span className="text-[10.5px] font-bold text-slate-500">margin {o.totals.margin.toFixed(1)}%</span>
-                  </div>
-                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mt-3">
-                    {o.totals.netProfit >= 0 ? 'Net profit (নিট লাভ)' : 'Net loss (নিট ক্ষতি)'}
-                  </div>
-                  <div className={`text-2xl font-black font-mono mt-0.5 ${o.totals.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
-                    {tk(Math.abs(o.totals.netProfit))}
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-1">
-                    Gross {signedTk(o.totals.grossProfit)} − expenses {tk(o.totals.expenses)}
-                  </div>
-                </Card>
-              </Link>
-
-              <Link to="/expenses" className="group">
-                <Card className="p-5 h-full group-hover:border-rose-200 transition">
-                  <div className="flex items-start justify-between">
-                    <span className="h-10 w-10 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center">
-                      <Wallet className="h-5 w-5" />
-                    </span>
-                    <ArrowUpRight className="h-4 w-4 text-slate-300 group-hover:text-rose-500" />
-                  </div>
-                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mt-3">Total expenses</div>
-                  <div className="text-2xl font-black font-mono mt-0.5 text-rose-600">{tk(o.totals.expenses)}</div>
-                  <div className="text-[11px] text-slate-500 mt-1">{o.totals.expenseCount} entries · rent, salary, bills…</div>
-                </Card>
-              </Link>
-            </div>
-          </div>
-
-          {/* Why profit ≠ sales − purchases: money view */}
-          <Card className="p-4">
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
-              <span className="font-black text-slate-600">Money view</span>
-              <span>
-                Collected <b className="font-mono">{tk(o.totals.cashIn)}</b>
-              </span>
-              <span className="text-slate-300">−</span>
-              <span>
-                Paid to suppliers <b className="font-mono">{tk(o.totals.paidToSuppliers)}</b>
-              </span>
-              <span className="text-slate-300">−</span>
-              <span>
-                Expenses <b className="font-mono">{tk(o.totals.expenses)}</b>
-              </span>
-              <span className="text-slate-300">=</span>
-              <span>
-                Cash <b className={`font-mono ${o.totals.cashBalance >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>{signedTk(o.totals.cashBalance)}</b>
-              </span>
-              <span className="text-slate-300">+</span>
-              <span>
-                Stock on shelf <b className="font-mono">{tk(o.stock.valueAtCost)}</b>
-              </span>
-              <span className="text-slate-300">+</span>
-              <span>
-                Customer due <b className="font-mono">{tk(o.totals.customerDue)}</b>
-              </span>
-            </div>
-            <p className="text-[10.5px] text-slate-500 mt-2">
-              Profit counts only the medicines you have sold (sale price − their buying price). Medicine you bought but have not sold yet is not a loss —
-              it is still on the shelf as stock.
-            </p>
-            {o.totals.unknownCostLines > 0 && (
-              <p className="text-[10.5px] text-amber-700 mt-1 flex items-center gap-1">
-                <AlertTriangle className="h-3.5 w-3.5" /> {o.totals.unknownCostLines} sold item(s) have no buying price, so profit is too high — set their buying
-                price in Medicine Stock → Edit.
-              </p>
-            )}
-          </Card>
-
-          {/* Secondary tiles */}
-          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
-            {[
-              { icon: Coins, label: 'Medicine cost sold', value: tk(o.totals.cost), sub: `gross profit ${signedTk(o.totals.grossProfit)}`, tone: 'text-slate-700', to: '/profit-loss' },
-              { icon: BadgePercent, label: 'Discount given', value: tk(o.totals.discount), sub: `of ${tk(o.totals.salesBeforeDiscount)} billed`, tone: 'text-slate-700', to: '/invoices' },
-              { icon: Boxes, label: 'Stock value', value: tk(o.stock.valueAtCost), sub: `sells for ${tk(o.stock.valueAtSale)}`, tone: 'text-slate-700', to: '/inventory' },
-              {
-                icon: Pill,
-                label: 'Medicines',
-                value: o.stock.medicines.toLocaleString(),
-                sub: `${o.stock.lowStock} low · ${o.stock.outOfStock} out of stock`,
-                tone: o.stock.lowStock + o.stock.outOfStock > 0 ? 'text-amber-600' : 'text-slate-700',
-                to: '/inventory',
-              },
-              {
-                icon: CalendarClock,
-                label: 'Expiry alerts',
-                value: `${o.stock.expiringSoon + o.stock.expired}`,
-                sub: `${o.stock.expiringSoon} in 90 days · ${o.stock.expired} expired`,
-                tone: o.stock.expired > 0 ? 'text-rose-600' : o.stock.expiringSoon > 0 ? 'text-amber-600' : 'text-slate-700',
-                to: '/inventory',
-              },
-              {
-                icon: Users,
-                label: 'Customer due',
-                value: tk(o.totals.customerDue),
-                sub: `${o.counts.customers} customers · ${o.counts.staff} staff`,
-                tone: o.totals.customerDue > 0 ? 'text-rose-600' : 'text-slate-700',
-                to: '/customers',
-              },
-            ].map((t) => (
-              <Link key={t.label} to={t.to}>
-                <Card className="p-4 h-full hover:border-primary/30 transition">
-                  <div className="text-[10.5px] font-bold uppercase tracking-wide text-slate-400 flex items-center gap-1.5">
-                    <t.icon className="h-3.5 w-3.5" /> {t.label}
-                  </div>
-                  <div className={`text-lg font-black font-mono mt-1 ${t.tone}`}>{t.value}</div>
-                  <div className="text-[10.5px] text-slate-500 mt-0.5 truncate">{t.sub}</div>
-                </Card>
-              </Link>
-            ))}
-          </div>
-
-          {/* Trend + sellers */}
-          <div className="grid grid-cols-1 xl:grid-cols-[1.6fr_1fr] gap-5">
-            <Card className="p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                <h3 className="text-sm font-black">Last 12 months</h3>
-                <div className="flex gap-3 text-[11px] text-slate-500">
-                  <span className="inline-flex items-center gap-1">
-                    <span className="h-2.5 w-2.5 rounded-sm bg-[#c7e9d5]" /> Sales
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="h-2.5 w-2.5 rounded-sm bg-primary" /> Net profit
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="h-2.5 w-2.5 rounded-sm bg-rose-600" /> Loss
-                  </span>
-                </div>
-              </div>
-              <TrendChart data={o.trend} />
-            </Card>
-
-            <Card className="p-5">
-              <SectionTitle icon={Trophy} title="Top sellers (all time)" to="/invoices" link="Sales" />
-              {o.sellers.length === 0 ? (
-                <p className="text-xs text-slate-500">No sales yet.</p>
-              ) : (
-                <div className="space-y-3">
-                  {o.sellers.slice(0, 6).map((s, i) => (
-                    <div key={`${s.sellerId}-${s.name}`} className="flex items-center gap-2.5">
-                      <span
-                        className={`h-7 w-7 rounded-full flex items-center justify-center text-[11px] font-black shrink-0 ${
-                          i === 0 ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {i + 1}
-                      </span>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex justify-between gap-2 text-xs">
-                          <span className="font-semibold truncate">
-                            {s.name}
-                            {!s.sellerId && <span className="font-normal text-slate-400"> (older sales)</span>}
-                          </span>
-                          <span className="font-mono font-bold">{tk(s.revenue)}</span>
-                        </div>
-                        <div className="flex justify-between text-[10.5px] text-slate-400">
-                          <span>{s.invoices} invoices</span>
-                          <span>profit {signedTk(s.profit)}</span>
-                        </div>
-                        <div className="h-1.5 rounded-full bg-slate-100 mt-1 overflow-hidden">
-                          <div className="h-full rounded-full bg-primary" style={{ width: `${(s.revenue / topSellerMax) * 100}%` }} />
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </Card>
-          </div>
-
-          {/* Recent activity + best medicines */}
-          <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
-            <Card className="p-5">
-              <SectionTitle icon={Receipt} title="Recent sales" to="/invoices" />
-              {o.recentSales.length === 0 ? (
-                <p className="text-xs text-slate-500">No sales yet.</p>
-              ) : (
-                <div className="divide-y divide-slate-100">
-                  {o.recentSales.map((s) => (
-                    <Link key={s.id} to={`/invoices/${s.id}`} className="flex items-center gap-3 py-2.5 group">
-                      <span className="h-8 w-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                        <ShoppingCart className="h-3.5 w-3.5" />
-                      </span>
-                      <div className="flex-1 min-w-0">
-                        <div className="text-xs font-semibold truncate group-hover:text-primary">{s.customerName}</div>
-                        <div className="text-[10.5px] text-slate-400 truncate">
-                          <UserRound className="h-3 w-3 inline -mt-0.5" /> {s.sellerName || '—'} · {timeAgo(s.createdAt)}
-                        </div>
-                      </div>
-                      <span className="text-xs font-mono font-bold">{tk(s.grandTotal)}</span>
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </Card>
-
-            <Card className="p-5">
-              <SectionTitle icon={PackagePlus} title="Recent purchases" to="/purchases" />
-              {o.recentPurchases.length === 0 ? (
-                <p className="text-xs text-slate-500">No purchases yet.</p>
-              ) : (
-                <div className="divide-y divide-slate-100">
-                  {o.recentPurchases.map((p) => (
-                    <div key={p.id} className="flex items-center gap-3 py-2.5">
-                      <span className="h-8 w-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-                        <Truck className="h-3.5 w-3.5" />
-                      </span>
-                      <div className="flex-1 min-w-0">
-                        {p.medicineId ? (
-                          <Link to={`/inventory/${p.medicineId}`} className="text-xs font-semibold truncate block hover:text-primary">
-                            {p.medicineName}
-                          </Link>
-                        ) : (
-                          <div className="text-xs font-semibold truncate">{p.medicineName}</div>
-                        )}
-                        <div className="text-[10.5px] text-slate-400 truncate">
-                          {p.supplierName || 'Supplier'} · by {p.createdByName || '—'}
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <div className="text-xs font-mono font-bold">{tk(p.totalAmount)}</div>
-                        {p.dueAmount > 0 && <div className="text-[10px] font-mono text-rose-600">due {tk(p.dueAmount)}</div>}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </Card>
-
-            <Card className="p-5">
-              <SectionTitle icon={Pill} title="Best-selling medicines" to="/profit-loss" link="Details" />
-              {o.topMedicines.length === 0 ? (
-                <p className="text-xs text-slate-500">No sales yet.</p>
-              ) : (
-                <div className="space-y-3">
-                  {o.topMedicines.map((m) => (
-                    <div key={`${m.medicineId}-${m.name}`}>
-                      <div className="flex justify-between gap-2 text-xs">
-                        {m.medicineId ? (
-                          <Link to={`/inventory/${m.medicineId}`} className="font-semibold truncate hover:text-primary">
-                            {m.name}
-                          </Link>
-                        ) : (
-                          <span className="font-semibold truncate">{m.name}</span>
-                        )}
-                        <span className="font-mono font-bold">{tk(m.revenue)}</span>
-                      </div>
-                      <div className="flex justify-between text-[10.5px] text-slate-400">
-                        <span>{m.pieces.toLocaleString()} sold</span>
-                        <span className={m.profit >= 0 ? 'text-emerald-600' : 'text-rose-600'}>profit {signedTk(m.profit)}</span>
-                      </div>
-                      <div className="h-1.5 rounded-full bg-slate-100 mt-1 overflow-hidden">
-                        <div className="h-full rounded-full bg-amber-400" style={{ width: `${(m.revenue / topMedMax) * 100}%` }} />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </Card>
-          </div>
-
-          {(o.stock.lowStock > 0 || o.stock.outOfStock > 0 || o.stock.expired > 0) && (
             <Link
-              to="/inventory"
-              className="flex items-center gap-2 rounded-2xl bg-amber-50 border border-amber-100 px-4 py-3 text-xs text-amber-800 hover:bg-amber-100/70"
+              to="/pos"
+              className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-sm shadow-emerald-600/20"
             >
-              <AlertTriangle className="h-4 w-4 shrink-0" />
-              <span>
-                {o.stock.outOfStock > 0 && `${o.stock.outOfStock} out of stock · `}
-                {o.stock.lowStock > 0 && `${o.stock.lowStock} running low · `}
-                {o.stock.expired > 0 && `${o.stock.expired} expired with stock left · `}
-                open Medicine Stock to restock
-              </span>
-              <ArrowRight className="h-3.5 w-3.5 ml-auto" />
+              <ShoppingCart className="h-3.5 w-3.5" /> New sale
             </Link>
-          )}
-        </>
-      )}
+            <Link
+              to="/inventory/stock-in"
+              className="h-9 px-3.5 rounded-xl bg-white border border-slate-200 hover:border-emerald-300 text-slate-700 font-bold text-xs inline-flex items-center gap-1.5"
+            >
+              <PlusCircle className="h-3.5 w-3.5" /> Add medicine
+            </Link>
+            <Link
+              to="/expenses"
+              className="h-9 px-3.5 rounded-xl bg-white border border-slate-200 hover:border-emerald-300 text-slate-700 font-bold text-xs inline-flex items-center gap-1.5"
+            >
+              <Wallet className="h-3.5 w-3.5" /> Add expense
+            </Link>
+          </div>
+        </div>
+
+        {isLoading ? (
+          <div className="h-72 flex items-center justify-center text-slate-400">
+            <Loader2 className="h-6 w-6 animate-spin" />
+          </div>
+        ) : isError || !o ? (
+          <Card className="p-6 text-center">
+            <AlertTriangle className="h-6 w-6 text-rose-500 mx-auto" />
+            <p className="text-sm font-semibold mt-2">Could not load the dashboard.</p>
+            <button type="button" onClick={() => refetch()} className="mt-3 text-xs font-bold text-emerald-700 hover:underline cursor-pointer">
+              Try again
+            </button>
+          </Card>
+        ) : (
+          <>
+            {/* KPI cards — soft pastel */}
+            <div>
+              <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400 mb-2 px-1">All-time totals</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+                {[
+                  {
+                    to: '/invoices',
+                    icon: Receipt,
+                    label: 'Total sales',
+                    value: tk(o.totals.sales),
+                    sub: `${o.totals.invoices.toLocaleString()} invoices · ${o.totals.piecesSold.toLocaleString()} items`,
+                    bg: 'from-emerald-50 to-white',
+                    ring: 'border-emerald-100',
+                    chip: 'bg-emerald-100 text-emerald-700',
+                    valueTone: 'text-slate-900',
+                  },
+                  {
+                    to: '/purchases',
+                    icon: Truck,
+                    label: 'Total purchases',
+                    value: tk(o.totals.purchases),
+                    sub: `paid ${tk(o.totals.paidToSuppliers)} · due ${tk(o.totals.supplierDue)}`,
+                    bg: 'from-amber-50 to-white',
+                    ring: 'border-amber-100',
+                    chip: 'bg-amber-100 text-amber-700',
+                    valueTone: 'text-slate-900',
+                  },
+                  {
+                    to: '/profit-loss',
+                    icon: o.totals.netProfit >= 0 ? ArrowUpRight : ArrowDownRight,
+                    label: o.totals.netProfit >= 0 ? 'Net profit (নিট লাভ)' : 'Net loss (নিট ক্ষতি)',
+                    value: tk(Math.abs(o.totals.netProfit)),
+                    sub: `margin ${o.totals.margin.toFixed(1)}% · gross ${signedTk(o.totals.grossProfit)}`,
+                    bg: o.totals.netProfit >= 0 ? 'from-sky-50 to-white' : 'from-rose-50 to-white',
+                    ring: o.totals.netProfit >= 0 ? 'border-sky-100' : 'border-rose-100',
+                    chip: o.totals.netProfit >= 0 ? 'bg-sky-100 text-sky-700' : 'bg-rose-100 text-rose-600',
+                    valueTone: o.totals.netProfit >= 0 ? 'text-sky-700' : 'text-rose-600',
+                  },
+                  {
+                    to: '/expenses',
+                    icon: Wallet,
+                    label: 'Total expenses',
+                    value: tk(o.totals.expenses),
+                    sub: `${o.totals.expenseCount} entries · rent, salary, bills`,
+                    bg: 'from-rose-50 to-white',
+                    ring: 'border-rose-100',
+                    chip: 'bg-rose-100 text-rose-600',
+                    valueTone: 'text-rose-600',
+                  },
+                ].map((k) => (
+                  <Link key={k.label} to={k.to} className="group">
+                    <div className={`h-full rounded-3xl border ${k.ring} bg-gradient-to-br ${k.bg} p-4 transition group-hover:shadow-[0_6px_24px_rgba(15,23,42,0.06)]`}>
+                      <div className="flex items-center justify-between">
+                        <span className={`h-9 w-9 rounded-2xl flex items-center justify-center ${k.chip}`}>
+                          <k.icon className="h-4.5 w-4.5" />
+                        </span>
+                        <ArrowUpRight className="h-4 w-4 text-slate-300 group-hover:text-slate-500" />
+                      </div>
+                      <div className="text-[10.5px] font-bold uppercase tracking-wide text-slate-500 mt-3">{k.label}</div>
+                      <div className={`text-2xl font-black font-mono ${k.valueTone}`}>{k.value}</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5 truncate">{k.sub}</div>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+
+            {/* Money view */}
+            <Card className="p-4 bg-white/70">
+              <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
+                <span className="font-black text-slate-700 mr-1">Money view</span>
+                {[
+                  { k: 'Collected', v: tk(o.totals.cashIn), c: 'bg-emerald-50 text-emerald-800' },
+                  { k: '− Paid to suppliers', v: tk(o.totals.paidToSuppliers), c: 'bg-amber-50 text-amber-800' },
+                  { k: '− Expenses', v: tk(o.totals.expenses), c: 'bg-rose-50 text-rose-700' },
+                  { k: '= Cash', v: signedTk(o.totals.cashBalance), c: o.totals.cashBalance >= 0 ? 'bg-sky-50 text-sky-800' : 'bg-rose-50 text-rose-700' },
+                  { k: '+ Stock on shelf', v: tk(o.stock.valueAtCost), c: 'bg-violet-50 text-violet-800' },
+                  { k: '+ Customer due', v: tk(o.totals.customerDue), c: 'bg-slate-100 text-slate-700' },
+                ].map((x) => (
+                  <span key={x.k} className={`px-2.5 py-1 rounded-full ${x.c}`}>
+                    {x.k} <b className="font-mono">{x.v}</b>
+                  </span>
+                ))}
+              </div>
+              <p className="text-[10.5px] text-slate-500 mt-2">
+                Profit counts only medicines already sold (sale price − their buying price). Medicine bought but not sold yet is still on the shelf — not a loss.
+              </p>
+              {o.totals.unknownCostLines > 0 && (
+                <div className="mt-2 rounded-2xl bg-amber-50 border border-amber-100 px-3 py-2 text-[11px] text-amber-800">
+                  <div className="flex items-center gap-1.5 font-semibold">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" /> {o.totals.unknownCostLines} sold item(s) have no buying price, so profit shows too high. Set the
+                    buying price for:
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                    {o.missingCostMedicines.map((m) =>
+                      m.medicineId ? (
+                        <Link
+                          key={m.medicineId}
+                          to={`/inventory/edit/${m.medicineId}`}
+                          className="px-2 py-0.5 rounded-full bg-white border border-amber-200 hover:border-amber-400 font-semibold"
+                        >
+                          {m.name} → Edit
+                        </Link>
+                      ) : (
+                        <span key={m.name} className="px-2 py-0.5 rounded-full bg-white border border-amber-200">
+                          {m.name}
+                        </span>
+                      )
+                    )}
+                  </div>
+                </div>
+              )}
+            </Card>
+
+            {/* Small soft tiles */}
+            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+              {[
+                {
+                  icon: Coins,
+                  label: 'Medicine cost sold',
+                  value: tk(o.totals.cost),
+                  sub: `gross profit ${signedTk(o.totals.grossProfit)}`,
+                  tone: 'text-slate-800',
+                  chip: 'bg-emerald-50 text-emerald-600',
+                  to: '/profit-loss',
+                },
+                {
+                  icon: BadgePercent,
+                  label: 'Discount given',
+                  value: tk(o.totals.discount),
+                  sub: `of ${tk(o.totals.salesBeforeDiscount)} billed`,
+                  tone: 'text-slate-800',
+                  chip: 'bg-violet-50 text-violet-600',
+                  to: '/invoices',
+                },
+                {
+                  icon: Boxes,
+                  label: 'Stock value',
+                  value: tk(o.stock.valueAtCost),
+                  sub: `sells for ${tk(o.stock.valueAtSale)}`,
+                  tone: 'text-slate-800',
+                  chip: 'bg-sky-50 text-sky-600',
+                  to: '/inventory',
+                },
+                {
+                  icon: Pill,
+                  label: 'Medicines',
+                  value: o.stock.medicines.toLocaleString(),
+                  sub: `${o.stock.lowStock} low · ${o.stock.outOfStock} out`,
+                  tone: o.stock.lowStock + o.stock.outOfStock > 0 ? 'text-amber-600' : 'text-slate-800',
+                  chip: 'bg-amber-50 text-amber-600',
+                  to: '/inventory',
+                },
+                {
+                  icon: CalendarClock,
+                  label: 'Expiry alerts',
+                  value: `${o.stock.expiringSoon + o.stock.expired}`,
+                  sub: `${o.stock.expiringSoon} in 90 days · ${o.stock.expired} expired`,
+                  tone: o.stock.expired > 0 ? 'text-rose-600' : 'text-slate-800',
+                  chip: 'bg-rose-50 text-rose-500',
+                  to: '/inventory',
+                },
+                {
+                  icon: Users,
+                  label: 'Customer due',
+                  value: tk(o.totals.customerDue),
+                  sub: `${o.counts.customers} customers · ${o.counts.staff} staff`,
+                  tone: o.totals.customerDue > 0 ? 'text-rose-600' : 'text-slate-800',
+                  chip: 'bg-teal-50 text-teal-600',
+                  to: '/customers',
+                },
+              ].map((t) => (
+                <Link key={t.label} to={t.to}>
+                  <Card className="p-3.5 h-full hover:border-emerald-200 transition">
+                    <div className="flex items-center gap-2">
+                      <span className={`h-7 w-7 rounded-lg flex items-center justify-center ${t.chip}`}>
+                        <t.icon className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400 leading-tight">{t.label}</span>
+                    </div>
+                    <div className={`text-lg font-black font-mono mt-1.5 ${t.tone}`}>{t.value}</div>
+                    <div className="text-[10.5px] text-slate-500 truncate">{t.sub}</div>
+                  </Card>
+                </Link>
+              ))}
+            </div>
+
+            {/* Row: 30-day trend + where money went */}
+            <div className="grid grid-cols-1 xl:grid-cols-[1.7fr_1fr] gap-4">
+              <Card className="p-5">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <Title icon={TrendingUp} title="Last 30 days" hint={`${tk(last30.sales)} sales · ${signedTk(last30.profit)} gross profit`} />
+                  <div className="flex gap-3 text-[11px] text-slate-500 mt-1">
+                    <span className="inline-flex items-center gap-1">
+                      <span className="h-1 w-4 rounded bg-emerald-500" /> Sales
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="h-1 w-4 rounded bg-sky-400" /> Gross profit
+                    </span>
+                  </div>
+                </div>
+                <AreaChart data={o.daily} />
+              </Card>
+              <Card className="p-5">
+                <Title icon={PieChart} title="Where the sales money went" hint="all time" tone="bg-sky-50 text-sky-600" />
+                <Donut
+                  data={[
+                    { label: 'Medicine cost', value: o.totals.cost, color: '#f59e0b' },
+                    { label: 'Expenses', value: o.totals.expenses, color: '#fb7185' },
+                    {
+                      label: o.totals.netProfit >= 0 ? 'Net profit' : 'Net loss',
+                      value: Math.abs(o.totals.netProfit),
+                      color: o.totals.netProfit >= 0 ? '#10b981' : '#e11d48',
+                    },
+                  ]}
+                  center={
+                    <>
+                      <span className="text-[10px] text-slate-400">Sales</span>
+                      <span className="text-sm font-black font-mono">{short(o.totals.sales)}</span>
+                    </>
+                  }
+                  empty="No sales yet."
+                />
+              </Card>
+            </div>
+
+            {/* Row: 12 months + top sellers */}
+            <div className="grid grid-cols-1 xl:grid-cols-[1.7fr_1fr] gap-4">
+              <Card className="p-5">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <Title icon={CalendarClock} title="Last 12 months" hint="sales vs net profit" tone="bg-violet-50 text-violet-600" />
+                  <div className="flex gap-3 text-[11px] text-slate-500 mt-1">
+                    <span className="inline-flex items-center gap-1">
+                      <span className="h-2.5 w-2.5 rounded-sm bg-emerald-200" /> Sales
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" /> Profit
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="h-2.5 w-2.5 rounded-sm bg-rose-400" /> Loss
+                    </span>
+                  </div>
+                </div>
+                <MonthBars data={o.trend} />
+              </Card>
+              <Card className="p-5">
+                <Title icon={Trophy} title="Top sellers" hint="all time" to="/invoices" link="Sales" tone="bg-amber-50 text-amber-600" />
+                {o.sellers.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-8 text-center">No sales yet.</p>
+                ) : (
+                  <div className="space-y-3">
+                    {o.sellers.slice(0, 5).map((s, i) => (
+                      <div key={`${s.sellerId}-${s.name}`} className="flex items-center gap-2.5">
+                        <span
+                          className={`h-7 w-7 rounded-full flex items-center justify-center text-[11px] font-black shrink-0 ${
+                            i === 0 ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-500'
+                          }`}
+                        >
+                          {i + 1}
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex justify-between gap-2 text-xs">
+                            <span className="font-semibold truncate">
+                              {s.name}
+                              {!s.sellerId && <span className="font-normal text-slate-400"> (older)</span>}
+                            </span>
+                            <span className="font-mono font-bold">{tk(s.revenue)}</span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-slate-100 mt-1 overflow-hidden">
+                            <div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-400" style={{ width: `${(s.revenue / topSellerMax) * 100}%` }} />
+                          </div>
+                          <div className="flex justify-between text-[10px] text-slate-400 mt-0.5">
+                            <span>{s.invoices} invoices</span>
+                            <span>profit {signedTk(s.profit)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            </div>
+
+            {/* Row: three breakdown charts */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <Card className="p-5">
+                <Title
+                  icon={Boxes}
+                  title="Stock value by category"
+                  hint={`${tk(o.stock.valueAtCost)} at buying price`}
+                  to="/inventory"
+                  link="Stock"
+                  tone="bg-sky-50 text-sky-600"
+                />
+                <Donut
+                  data={o.stockByCategory.slice(0, 6).map((c, i) => ({ label: `${c.category} (${c.medicines})`, value: c.value, color: PALETTE[i % PALETTE.length] }))}
+                  center={
+                    <>
+                      <span className="text-[10px] text-slate-400">Stock</span>
+                      <span className="text-sm font-black font-mono">{short(o.stock.valueAtCost)}</span>
+                    </>
+                  }
+                  empty="No stock yet."
+                />
+              </Card>
+              <Card className="p-5">
+                <Title icon={CreditCard} title="How customers pay" hint="sales by payment method" tone="bg-emerald-50 text-emerald-600" />
+                <HBars
+                  rows={o.paymentMethods.map((p, i) => ({
+                    label: p.method,
+                    value: p.total,
+                    sub: `${p.invoices} invoices`,
+                    color: p.method === 'Not recorded' ? '#cbd5e1' : PALETTE[i % PALETTE.length],
+                  }))}
+                  empty="No sales yet."
+                />
+              </Card>
+              <Card className="p-5">
+                <Title icon={Wallet} title="Expenses by category" hint="all time" to="/expenses" tone="bg-rose-50 text-rose-500" />
+                <HBars
+                  rows={o.expenseByCategory
+                    .slice(0, 6)
+                    .map((e, i) => ({ label: e.category, value: e.total, color: ['#fb7185', '#f59e0b', '#a78bfa', '#38bdf8', '#2dd4bf', '#94a3b8'][i % 6] }))}
+                  empty="No expenses yet."
+                />
+              </Card>
+            </div>
+
+            {/* Row: recent activity + best medicines */}
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+              <Card className="p-5">
+                <Title icon={Receipt} title="Recent sales" to="/invoices" />
+                {o.recentSales.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-8 text-center">No sales yet.</p>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {o.recentSales.map((s) => (
+                      <Link key={s.id} to={`/invoices/${s.id}`} className="flex items-center gap-3 py-2.5 group">
+                        <span className="h-8 w-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                          <ShoppingCart className="h-3.5 w-3.5" />
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <div className="text-xs font-semibold truncate group-hover:text-emerald-700">{s.customerName}</div>
+                          <div className="text-[10.5px] text-slate-400 truncate">
+                            <UserRound className="h-3 w-3 inline -mt-0.5" /> {s.sellerName || '—'} · {timeAgo(s.createdAt)}
+                          </div>
+                        </div>
+                        <span className="text-xs font-mono font-bold">{tk(s.grandTotal)}</span>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </Card>
+
+              <Card className="p-5">
+                <Title icon={PackagePlus} title="Recent purchases" to="/purchases" tone="bg-amber-50 text-amber-600" />
+                {o.recentPurchases.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-8 text-center">No purchases yet.</p>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {o.recentPurchases.map((p) => (
+                      <div key={p.id} className="flex items-center gap-3 py-2.5">
+                        <span className="h-8 w-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                          <Truck className="h-3.5 w-3.5" />
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          {p.medicineId ? (
+                            <Link to={`/inventory/${p.medicineId}`} className="text-xs font-semibold truncate block hover:text-emerald-700">
+                              {p.medicineName}
+                            </Link>
+                          ) : (
+                            <div className="text-xs font-semibold truncate">{p.medicineName}</div>
+                          )}
+                          <div className="text-[10.5px] text-slate-400 truncate">
+                            {p.supplierName || 'Supplier'} · by {p.createdByName || '—'}
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-xs font-mono font-bold">{tk(p.totalAmount)}</div>
+                          {p.dueAmount > 0 && <div className="text-[10px] font-mono text-rose-500">due {tk(p.dueAmount)}</div>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+
+              <Card className="p-5">
+                <Title icon={Pill} title="Best-selling medicines" to="/profit-loss" link="Details" tone="bg-violet-50 text-violet-600" />
+                <HBars
+                  rows={o.topMedicines.map((m, i) => ({
+                    label: m.name,
+                    value: m.revenue,
+                    sub: `${m.pieces.toLocaleString()} sold · profit ${signedTk(m.profit)}`,
+                    color: PALETTE[i % PALETTE.length],
+                  }))}
+                  empty="No sales yet."
+                />
+              </Card>
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 };

@@ -112,6 +112,11 @@ export interface PharmacyOverview {
   };
   counts: { suppliers: number; staff: number; customers: number };
   trend: { month: string; invoices: number; revenue: number; cost: number; expenses: number; profit: number }[];
+  daily: { date: string; invoices: number; revenue: number; grossProfit: number }[];
+  paymentMethods: { method: string; invoices: number; total: number }[];
+  expenseByCategory: { category: string; total: number }[];
+  stockByCategory: { category: string; medicines: number; value: number }[];
+  missingCostMedicines: { medicineId: string | null; name: string; lines: number }[];
   sellers: SellerTotal[];
   topMedicines: { medicineId: string | null; name: string; pieces: number; revenue: number; cost: number; profit: number }[];
   recentSales: { id: string; invoiceNo: string; customerName: string; grandTotal: number; status: string; sellerName: string | null; createdAt: string }[];

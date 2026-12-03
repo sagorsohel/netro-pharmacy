@@ -1,21 +1,16 @@
-import React from 'react';
-import { Link } from 'react-router-dom';
-import { useAppSelector } from '../../store/hooks';
-import {
-  Store,
-  ShoppingCart,
-  PlusCircle,
-  Calendar,
-} from 'lucide-react';
+import React from "react";
+import { Link } from "react-router-dom";
+import { useAppSelector } from "../../store/hooks";
+import { Store, ShoppingCart, PlusCircle, Calendar } from "lucide-react";
 
 export const PharmacyHeader: React.FC = () => {
   const { user, pharmacy } = useAppSelector((state) => state.auth);
 
-  const today = new Date().toLocaleDateString('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
+  const today = new Date().toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
   });
 
   return (
@@ -28,18 +23,14 @@ export const PharmacyHeader: React.FC = () => {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-sm font-black text-dark tracking-tight">
-              {pharmacy?.name || 'Netro Care Pharmacy'}
+              {pharmacy?.name || "Netro Care Pharmacy"}
             </h1>
             <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-              #{pharmacy?.id || '1001'}
-            </span>
-            <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              Live POS
+              #{pharmacy?.id || "1001"}
             </span>
           </div>
           <p className="text-[11px] text-slate-400 truncate max-w-xs sm:max-w-md">
-            {pharmacy?.address || 'Hospital Retail Pharmacy Branch'}
+            {pharmacy?.address || "Hospital Retail Pharmacy Branch"}
           </p>
         </div>
       </div>
@@ -73,14 +64,14 @@ export const PharmacyHeader: React.FC = () => {
         {/* User Card */}
         <div className="flex items-center gap-2 pl-2 border-l border-slate-100">
           <div className="h-9 w-9 rounded-full bg-emerald-500/10 text-emerald-700 font-bold flex items-center justify-center text-xs ring-1 ring-emerald-500/20 shrink-0">
-            {user?.name ? user.name.charAt(0).toUpperCase() : 'P'}
+            {user?.name ? user.name.charAt(0).toUpperCase() : "P"}
           </div>
           <div className="hidden lg:block text-left">
             <div className="text-xs font-bold text-dark truncate max-w-[120px]">
-              {user?.name || 'Staff User'}
+              {user?.name || "Staff User"}
             </div>
             <div className="text-[10px] text-emerald-700 font-bold capitalize">
-              {user?.role || 'Staff'}
+              {user?.role || "Staff"}
             </div>
           </div>
         </div>
