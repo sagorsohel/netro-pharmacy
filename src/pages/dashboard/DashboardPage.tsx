@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowRight,
+  Banknote,
   ArrowUpRight,
   ArrowDownRight,
   BadgePercent,
@@ -12,6 +13,7 @@ import {
   CreditCard,
   Loader2,
   PackagePlus,
+  PiggyBank,
   PieChart,
   Pill,
   PlusCircle,
@@ -480,55 +482,52 @@ export const DashboardPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Money view */}
-            <Card className="p-4 bg-white/70">
-              <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
-                <span className="font-black text-slate-700 mr-1">Money view</span>
+            {/* Money view — where the money is now */}
+            <div>
+              <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400 mb-2 px-1">Money view</div>
+              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
                 {[
-                  { k: 'Collected', v: tk(o.totals.cashIn), c: 'bg-emerald-50 text-emerald-800' },
-                  { k: '− Paid to suppliers', v: tk(o.totals.paidToSuppliers), c: 'bg-amber-50 text-amber-800' },
-                  { k: '− Expenses', v: tk(o.totals.expenses), c: 'bg-rose-50 text-rose-700' },
-                  { k: '= Cash', v: signedTk(o.totals.cashBalance), c: o.totals.cashBalance >= 0 ? 'bg-sky-50 text-sky-800' : 'bg-rose-50 text-rose-700' },
-                  { k: '+ Stock on shelf', v: tk(o.stock.valueAtCost), c: 'bg-violet-50 text-violet-800' },
-                  { k: '+ Customer due', v: tk(o.totals.customerDue), c: 'bg-slate-100 text-slate-700' },
-                ].map((x) => (
-                  <span key={x.k} className={`px-2.5 py-1 rounded-full ${x.c}`}>
-                    {x.k} <b className="font-mono">{x.v}</b>
-                  </span>
+                  { op: '', icon: Banknote, label: 'Collected', hint: 'from customers', value: tk(o.totals.cashIn), chip: 'bg-emerald-100 text-emerald-700', bg: 'from-emerald-50', tone: 'text-emerald-800' },
+                  { op: '−', icon: Truck, label: 'Paid to suppliers', hint: 'for medicine', value: tk(o.totals.paidToSuppliers), chip: 'bg-amber-100 text-amber-700', bg: 'from-amber-50', tone: 'text-amber-800' },
+                  { op: '−', icon: Wallet, label: 'Expenses', hint: 'rent, salary, bills', value: tk(o.totals.expenses), chip: 'bg-rose-100 text-rose-600', bg: 'from-rose-50', tone: 'text-rose-700' },
+                  {
+                    op: '=',
+                    icon: PiggyBank,
+                    label: 'Cash in hand',
+                    hint: 'collected − paid out',
+                    value: signedTk(o.totals.cashBalance),
+                    chip: o.totals.cashBalance >= 0 ? 'bg-sky-100 text-sky-700' : 'bg-rose-100 text-rose-600',
+                    bg: o.totals.cashBalance >= 0 ? 'from-sky-50' : 'from-rose-50',
+                    tone: o.totals.cashBalance >= 0 ? 'text-sky-800' : 'text-rose-700',
+                    strong: true,
+                  },
+                  { op: '+', icon: Boxes, label: 'Stock on shelf', hint: `sells for ${tk(o.stock.valueAtSale)}`, value: tk(o.stock.valueAtCost), chip: 'bg-violet-100 text-violet-700', bg: 'from-violet-50', tone: 'text-violet-800' },
+                  { op: '+', icon: Users, label: 'Customer due', hint: `${o.counts.customers} customers`, value: tk(o.totals.customerDue), chip: 'bg-slate-200 text-slate-600', bg: 'from-slate-50', tone: 'text-slate-800' },
+                ].map((m) => (
+                  <div
+                    key={m.label}
+                    className={`relative rounded-3xl border bg-gradient-to-br ${m.bg} to-white p-4 ${
+                      m.strong ? 'border-sky-200 ring-2 ring-sky-100' : 'border-slate-100'
+                    } shadow-[0_2px_12px_rgba(15,23,42,0.03)]`}
+                  >
+                    {m.op && (
+                      <span className="absolute top-3 right-3 h-6 w-6 rounded-full bg-white border border-slate-200 text-slate-500 text-sm font-black flex items-center justify-center">
+                        {m.op}
+                      </span>
+                    )}
+                    <span className={`h-9 w-9 rounded-2xl flex items-center justify-center ${m.chip}`}>
+                      <m.icon className="h-4.5 w-4.5" />
+                    </span>
+                    <div className="text-[10.5px] font-bold uppercase tracking-wide text-slate-500 mt-3">{m.label}</div>
+                    <div className={`text-xl font-black font-mono ${m.tone}`}>{m.value}</div>
+                    <div className="text-[10.5px] text-slate-400 mt-0.5 truncate">{m.hint}</div>
+                  </div>
                 ))}
               </div>
-              <p className="text-[10.5px] text-slate-500 mt-2">
-                Profit counts only medicines already sold (sale price − their buying price). Medicine bought but not sold yet is still on the shelf — not a loss.
-              </p>
-              {o.totals.unknownCostLines > 0 && (
-                <div className="mt-2 rounded-2xl bg-amber-50 border border-amber-100 px-3 py-2 text-[11px] text-amber-800">
-                  <div className="flex items-center gap-1.5 font-semibold">
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" /> {o.totals.unknownCostLines} sold item(s) have no buying price, so profit shows too high. Set the
-                    buying price for:
-                  </div>
-                  <div className="flex flex-wrap gap-1.5 mt-1.5">
-                    {o.missingCostMedicines.map((m) =>
-                      m.medicineId ? (
-                        <Link
-                          key={m.medicineId}
-                          to={`/inventory/edit/${m.medicineId}`}
-                          className="px-2 py-0.5 rounded-full bg-white border border-amber-200 hover:border-amber-400 font-semibold"
-                        >
-                          {m.name} → Edit
-                        </Link>
-                      ) : (
-                        <span key={m.name} className="px-2 py-0.5 rounded-full bg-white border border-amber-200">
-                          {m.name}
-                        </span>
-                      )
-                    )}
-                  </div>
-                </div>
-              )}
-            </Card>
+            </div>
 
             {/* Small soft tiles */}
-            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
               {[
                 {
                   icon: Coins,
@@ -549,15 +548,6 @@ export const DashboardPage: React.FC = () => {
                   to: '/invoices',
                 },
                 {
-                  icon: Boxes,
-                  label: 'Stock value',
-                  value: tk(o.stock.valueAtCost),
-                  sub: `sells for ${tk(o.stock.valueAtSale)}`,
-                  tone: 'text-slate-800',
-                  chip: 'bg-sky-50 text-sky-600',
-                  to: '/inventory',
-                },
-                {
                   icon: Pill,
                   label: 'Medicines',
                   value: o.stock.medicines.toLocaleString(),
@@ -574,15 +564,6 @@ export const DashboardPage: React.FC = () => {
                   tone: o.stock.expired > 0 ? 'text-rose-600' : 'text-slate-800',
                   chip: 'bg-rose-50 text-rose-500',
                   to: '/inventory?expiry=alert',
-                },
-                {
-                  icon: Users,
-                  label: 'Customer due',
-                  value: tk(o.totals.customerDue),
-                  sub: `${o.counts.customers} customers · ${o.counts.staff} staff`,
-                  tone: o.totals.customerDue > 0 ? 'text-rose-600' : 'text-slate-800',
-                  chip: 'bg-teal-50 text-teal-600',
-                  to: '/customers',
                 },
               ].map((t) => (
                 <Link key={t.label} to={t.to}>
