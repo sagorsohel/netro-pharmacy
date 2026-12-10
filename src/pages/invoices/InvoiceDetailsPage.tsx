@@ -8,7 +8,7 @@ import {
   Printer,
   ShoppingCart,
 } from 'lucide-react';
-import { printPharmacySlip } from '../../utils/printPharmacySlip';
+import { printPharmacySlip, printPharmacyA4Slip } from '../../utils/printPharmacySlip';
 import logoUrl from '../../assets/logo.png';
 
 export const InvoiceDetailsPage: React.FC = () => {
@@ -70,7 +70,14 @@ export const InvoiceDetailsPage: React.FC = () => {
             className="h-9 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
           >
             <Printer className="h-4 w-4" />
-            <span>Print Cash Memo / Slip</span>
+            <span>Print receipt (POS printer)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => invoice && printPharmacyA4Slip(invoice as any, pharmacy)}
+            className="h-9 px-3 rounded-xl bg-white border border-slate-200 hover:border-slate-300 text-slate-700 font-bold text-xs flex items-center gap-2 transition-colors cursor-pointer"
+          >
+            <span>A4 memo</span>
           </button>
           <Link
             to="/pos"
@@ -243,9 +250,12 @@ export const InvoiceDetailsPage: React.FC = () => {
               </div>
               {discountNum > 0 && (
                 <div className="flex justify-between text-[#008A3D] font-semibold">
-                  <span>Special Pharmacy Discount:</span>
+                  <span>Discount:</span>
                   <span className="font-mono">-৳{discountNum.toFixed(2)}</span>
                 </div>
+              )}
+              {discountNum > 0 && invoice?.discountNote && (
+                <div className="text-[11px] text-amber-700 italic">Discount note: {invoice.discountNote}</div>
               )}
               <div className="flex justify-between pt-1.5 border-t border-slate-300 font-black text-sm">
                 <span>Grand Total:</span>
@@ -255,6 +265,14 @@ export const InvoiceDetailsPage: React.FC = () => {
                 <span>Paid Amount ({paymentMethod}):</span>
                 <span className="font-mono text-emerald-800 font-bold">৳{paidNum.toFixed(2)}</span>
               </div>
+              {invoice?.cashReceived !== null && invoice?.cashReceived !== undefined && invoice?.cashReceived !== '' && (
+                <div className="flex justify-between text-slate-600">
+                  <span>Cash received / change returned:</span>
+                  <span className="font-mono font-semibold text-slate-900">
+                    ৳{Number(invoice.cashReceived).toFixed(2)} / ৳{Number(invoice.changeAmount || 0).toFixed(2)}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between pt-1 border-t border-slate-300 font-bold">
                 <span>Remaining Balance Due:</span>
                 <span className={`font-mono font-bold ${dueNum > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>

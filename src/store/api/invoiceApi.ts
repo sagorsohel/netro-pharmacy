@@ -38,6 +38,11 @@ export interface PharmacyInvoice {
   createdById?: string | null;
   createdByName?: string | null;
   customerId?: string | null;
+  /** why the discount was given */
+  discountNote?: string | null;
+  /** cash the patient handed over, and the change given back */
+  cashReceived?: string | number | null;
+  changeAmount?: string | number | null;
   createdAt: string;
 }
 
@@ -61,6 +66,8 @@ export interface CreateInvoicePayload {
   sellerId?: string;
   pharmacyId?: number;
   customerId?: string;
+  discountNote?: string;
+  cashReceived?: number | string;
 }
 
 export interface InvoiceListResponse {

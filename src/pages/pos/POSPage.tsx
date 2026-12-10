@@ -15,7 +15,13 @@ import {
   X,
   Phone,
   AlertCircle,
+  Maximize2,
+  Minimize2,
+  StickyNote,
+  Banknote,
+  ArrowRightLeft,
 } from 'lucide-react';
+import { skipToken } from '@reduxjs/toolkit/query';
 import { useGetMedicinesQuery, type Medicine } from '../../store/api/medicineApi';
 import { useCreatePharmacyInvoiceMutation } from '../../store/api/invoiceApi';
 import {
@@ -24,7 +30,7 @@ import {
   type PharmacyCustomer,
 } from '../../store/api/customerApi';
 import { useAppSelector } from '../../store/hooks';
-import { printPharmacySlip } from '../../utils/printPharmacySlip';
+import { printPharmacySlip, getReceiptPaper, setReceiptPaper, type ReceiptPaper } from '../../utils/printPharmacySlip';
 import { useGetSellersQuery, roleLabel } from '../../store/api/sellerApi';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 
@@ -52,6 +58,19 @@ const toMaxPct = (v: unknown): number | null => {
   if (v === null || v === undefined || v === '') return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
+};
+
+/** Phone digits for comparing numbers: "+880 1712-345678" -> "01712345678" */
+const phoneDigits = (v: string) => {
+  let d = String(v || '').replace(/\D/g, '');
+  if (d.startsWith('880') && d.length === 13) d = d.slice(2);
+  else if (d.length === 10 && d.startsWith('1')) d = `0${d}`;
+  return d;
+};
+const samePhoneNo = (a: string, b: string) => {
+  const x = phoneDigits(a);
+  const y = phoneDigits(b);
+  return x.length >= 10 && y.length >= 10 && x.slice(-10) === y.slice(-10);
 };
 
 /** Recalculates a cart line. Keeps the discount inside the medicine's limit; returns true if it had to cut it. */
@@ -129,6 +148,42 @@ export const POSPage: React.FC = () => {
   const [discountVal, setDiscountVal] = useState<number>(0);
   const [paidAmount, setPaidAmount] = useState<number | string>('');
   const [paymentMethod, setPaymentMethod] = useState('Cash');
+  const [discountNote, setDiscountNote] = useState('');
+  const [cashGiven, setCashGiven] = useState<string>('');
+
+  // Full screen: hides the sidebar/header and uses the browser's full screen
+  const [isFull, setIsFull] = useState(false);
+  useEffect(() => {
+    const onChange = () => {
+      if (!document.fullscreenElement) setIsFull(false);
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+  const toggleFull = async () => {
+    if (isFull) {
+      setIsFull(false);
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
+    } else {
+      setIsFull(true);
+      await document.documentElement.requestFullscreen?.().catch(() => {});
+    }
+  };
+
+  // Receipt paper for the POS (thermal) printer
+  const [paper, setPaper] = useState<ReceiptPaper>(getReceiptPaper());
+  const switchPaper = () => {
+    const next: ReceiptPaper = paper === '80' ? '58' : '80';
+    setPaper(next);
+    setReceiptPaper(next);
+  };
+
+  // New Patient: if the typed number is already saved, pick that patient instead of making a second one
+  const newPhoneDigits = intakeMode === 'new' && !selectedCustomer ? phoneDigits(customerPhone) : '';
+  const { data: phoneMatchRes } = useGetPharmacyCustomersQuery(
+    newPhoneDigits.length >= 10 ? { search: newPhoneDigits.slice(-10), limit: 5 } : skipToken
+  );
+  const [autoPickedFrom, setAutoPickedFrom] = useState<string | null>(null);
   const [whatsappSent] = useState(true);
   const [hasPrescription] = useState(false);
 
@@ -182,7 +237,19 @@ export const POSPage: React.FC = () => {
     setCustomerPhone('');
     setCustomerAddress('');
     setCustomerSearchTerm('');
+    setAutoPickedFrom(null);
   };
+
+  useEffect(() => {
+    if (!newPhoneDigits || newPhoneDigits.length < 10) return;
+    const match = (phoneMatchRes?.data || []).find((c) => samePhoneNo(c.phone, newPhoneDigits));
+    if (match) {
+      setAutoPickedFrom(customerName.trim() && customerName.trim() !== match.name ? customerName.trim() : 'number');
+      handlePickCustomer(match);
+      setIntakeMode('existing');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phoneMatchRes, newPhoneDigits]);
 
   // Cart Operations
   const handleAddMedicineToCart = (medicine: Medicine) => {
@@ -343,6 +410,20 @@ export const POSPage: React.FC = () => {
   const parsedPaid =
     paidAmount === '' ? grandTotal : parseFloat(String(paidAmount)) || 0;
   const dueAmount = Math.max(0, grandTotal - parsedPaid);
+  const paidNow = Math.min(grandTotal, Math.max(0, parsedPaid));
+  const cashNum = cashGiven === '' ? null : Math.max(0, parseFloat(cashGiven) || 0);
+  const changeBack = cashNum === null ? 0 : cashNum - paidNow;
+  const cashShort = cashNum !== null && changeBack < -0.009;
+  // handy note buttons: exact amount, then the next round notes above it
+  const cashSuggestions = useMemo(() => {
+    if (paidNow <= 0) return [] as number[];
+    const out = new Set<number>([Math.ceil(paidNow)]);
+    [50, 100, 500, 1000].forEach((step) => {
+      const v = Math.ceil(paidNow / step) * step;
+      if (v > paidNow) out.add(v);
+    });
+    return [...out].sort((a, b) => a - b).slice(0, 4);
+  }, [paidNow]);
 
   const totalUnits = useMemo(() => {
     return cartItems.reduce((acc, item) => acc + item.quantity, 0);
@@ -373,7 +454,12 @@ export const POSPage: React.FC = () => {
       return;
     }
 
-    const finalCustomerName = customerName.trim() || 'Walk-in Customer';
+    if (cashShort) {
+      setErrorBanner(`Cash received is ৳${(-changeBack).toFixed(2)} less than the amount paid.`);
+      return;
+    }
+
+    const finalCustomerName = customerName.trim() || 'Walk-in Patient';
     const finalPhone = customerPhone.trim() || '01700000000';
 
     try {
@@ -411,6 +497,8 @@ export const POSPage: React.FC = () => {
         whatsappSent,
         smsSent: false,
         paymentMethod,
+        discountNote: totalDiscount > 0 && discountNote.trim() ? discountNote.trim() : undefined,
+        cashReceived: cashNum !== null ? cashNum.toFixed(2) : undefined,
         sellerId: sellerId || undefined,
         items: cartItems.map((item) => ({
           medicineId: item.medicineId,
@@ -439,6 +527,9 @@ export const POSPage: React.FC = () => {
         setCartItems([]);
         setDiscountVal(0);
         setPaidAmount('');
+        setDiscountNote('');
+        setCashGiven('');
+        setAutoPickedFrom(null);
         // Automatically open the print slip window with reference layout
         printPharmacySlip(res.data, pharmacy);
       }
@@ -450,16 +541,63 @@ export const POSPage: React.FC = () => {
     }
   };
 
+  const toolButtons = (
+    <div className="flex items-center gap-1.5 shrink-0">
+      <button
+        onClick={() => navigate('/invoices')}
+        type="button"
+        className="flex items-center gap-1 h-8 px-2.5 rounded-lg border border-slate-200 hover:border-slate-300 bg-white text-slate-700 hover:text-emerald-700 text-xs font-medium transition cursor-pointer"
+      >
+        <Receipt className="h-3.5 w-3.5 text-slate-400" />
+        <span>Invoices</span>
+      </button>
+      <button
+        onClick={switchPaper}
+        type="button"
+        title="Receipt paper size for the POS printer (click to change)"
+        className="flex items-center gap-1 h-8 px-2.5 rounded-lg border border-slate-200 hover:border-slate-300 bg-white text-slate-700 hover:text-emerald-700 text-xs font-medium transition cursor-pointer"
+      >
+        <Printer className="h-3.5 w-3.5 text-slate-400" />
+        <span className="font-mono">{paper}mm</span>
+      </button>
+      <button
+        onClick={toggleFull}
+        type="button"
+        title={isFull ? 'Exit full screen' : 'Full screen'}
+        className={`flex items-center gap-1 h-8 px-2.5 rounded-lg border text-xs font-medium transition cursor-pointer ${
+          isFull
+            ? 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700'
+            : 'border-slate-200 hover:border-slate-300 bg-white text-slate-700 hover:text-emerald-700'
+        }`}
+      >
+        {isFull ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+        <span className="hidden sm:inline">{isFull ? 'Exit full screen' : 'Full screen'}</span>
+      </button>
+    </div>
+  );
+
   return (
-    <div className="h-full flex flex-col overflow-hidden max-w-[1600px] mx-auto gap-2 select-none">
+    <div
+      className={
+        isFull
+          ? 'fixed inset-0 z-[60] bg-gradient-to-br from-slate-50 via-white to-emerald-50/40 p-3 flex flex-col overflow-hidden gap-2 select-none'
+          : 'h-full flex flex-col overflow-hidden max-w-[1600px] mx-auto gap-2 select-none'
+      }
+    >
       {/* Success Notification Bar */}
       {successInfo && (
         <div className="shrink-0 p-2 sm:p-2.5 rounded-xl bg-emerald-50 border border-emerald-300 shadow-xs flex items-center justify-between gap-3 animate-in fade-in">
           <div className="flex items-center gap-2 text-xs text-emerald-950">
             <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
             <span>
-              Invoice Confirmed: <strong className="font-mono font-semibold">#{successInfo.invoiceNo}</strong> | Customer:{' '}
+              Sale saved: <strong className="font-mono font-semibold">#{successInfo.invoiceNo}</strong> · Patient:{' '}
               <strong className="font-semibold">{successInfo.customerName}</strong>
+              {Number(successInfo.invoice?.changeAmount) > 0 && (
+                <>
+                  {' '}· Change to give back:{' '}
+                  <strong className="font-mono font-bold text-emerald-700">৳{Number(successInfo.invoice.changeAmount).toFixed(2)}</strong>
+                </>
+              )}
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -469,7 +607,7 @@ export const POSPage: React.FC = () => {
               className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium shadow-2xs cursor-pointer transition-colors"
             >
               <Printer className="h-3.5 w-3.5" />
-              <span>Print Cash Memo / Slip</span>
+              <span>Print receipt again</span>
             </button>
             <button
               onClick={() => navigate(`/invoices/${successInfo.invoiceId}`)}
@@ -479,7 +617,11 @@ export const POSPage: React.FC = () => {
               View Memo
             </button>
             <button
-              onClick={() => setSuccessInfo(null)}
+              onClick={() => {
+                setSuccessInfo(null);
+                handleClearCustomer();
+                setIntakeMode('existing');
+              }}
               type="button"
               className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
             >
@@ -513,15 +655,19 @@ export const POSPage: React.FC = () => {
           /* Ultra Compact 1-Line Loaded Customer Pill */
           <div className="shrink-0 bg-white rounded-xl p-2 sm:px-3 border border-emerald-200/90 bg-emerald-50/70 shadow-2xs flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                onClick={() => navigate('/dashboard')}
-                type="button"
-                className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-emerald-700 transition font-medium cursor-pointer mr-1"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Dashboard</span>
-              </button>
-              <span className="text-slate-300">|</span>
+              {!isFull && (
+                <>
+                  <button
+                    onClick={() => navigate('/dashboard')}
+                    type="button"
+                    className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-emerald-700 transition font-medium cursor-pointer mr-1"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <span>Dashboard</span>
+                  </button>
+                  <span className="text-slate-300">|</span>
+                </>
+              )}
               <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
               <span className="font-semibold text-emerald-950">{selectedCustomer.name}</span>
               <span className="font-mono font-medium text-emerald-800 flex items-center gap-1">
@@ -529,10 +675,15 @@ export const POSPage: React.FC = () => {
                 {selectedCustomer.phone}
               </span>
               <span className="font-mono text-[11px] px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">
-                {selectedCustomer.customerCode || 'Registered Customer'}
+                {selectedCustomer.customerCode || 'Registered Patient'}
               </span>
               {selectedCustomer.address && (
                 <span className="text-slate-500 truncate max-w-sm">• {selectedCustomer.address}</span>
+              )}
+              {autoPickedFrom && (
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                  This number is already saved, so this patient was selected
+                </span>
               )}
             </div>
 
@@ -542,17 +693,9 @@ export const POSPage: React.FC = () => {
                 onClick={handleClearCustomer}
                 className="text-xs text-emerald-800 hover:text-rose-600 underline font-medium cursor-pointer"
               >
-                Change Customer
+                Change Patient
               </button>
-              <span className="text-slate-300">|</span>
-              <button
-                onClick={() => navigate('/invoices')}
-                type="button"
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:border-slate-300 bg-white text-slate-700 hover:text-emerald-700 text-xs font-medium transition cursor-pointer"
-              >
-                <Receipt className="h-3 w-3 text-slate-400" />
-                <span>Invoices</span>
-              </button>
+              {toolButtons}
             </div>
           </div>
         ) : (
@@ -560,23 +703,20 @@ export const POSPage: React.FC = () => {
             {/* Header Row */}
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <button
-                  onClick={() => navigate('/dashboard')}
-                  type="button"
-                  className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-emerald-700 transition font-medium cursor-pointer"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>Dashboard</span>
-                </button>
-                <span className="text-slate-300">|</span>
-                <span className="font-semibold text-xs text-slate-900">Pharmacy POS Terminal</span>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-50 text-emerald-800 border border-emerald-200">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  Counter #1 Active
-                </span>
-                <span className="text-[10px] font-mono text-slate-400">
-                  Outlet #{pharmacy?.id || '1001'}
-                </span>
+                {!isFull && (
+                  <>
+                    <button
+                      onClick={() => navigate('/dashboard')}
+                      type="button"
+                      className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-emerald-700 transition font-medium cursor-pointer"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      <span>Dashboard</span>
+                    </button>
+                    <span className="text-slate-300">|</span>
+                  </>
+                )}
+                <span className="font-semibold text-sm text-slate-900">Pharmacy POS</span>
               </div>
 
               {/* Mode Switcher Pills & Invoice Link */}
@@ -611,18 +751,10 @@ export const POSPage: React.FC = () => {
                     }`}
                   >
                     <UserPlus className="h-3 w-3" />
-                    <span>+ New Patient</span>
+                    <span>New Patient</span>
                   </button>
                 </div>
-
-                <button
-                  onClick={() => navigate('/invoices')}
-                  type="button"
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:border-slate-300 bg-white text-slate-700 hover:text-emerald-700 text-xs font-medium transition cursor-pointer"
-                >
-                  <Receipt className="h-3 w-3 text-slate-400" />
-                  <span>Invoices</span>
-                </button>
+                {toolButtons}
               </div>
             </div>
 
@@ -639,7 +771,7 @@ export const POSPage: React.FC = () => {
                       setIsCustomerDropdownOpen(true);
                     }}
                     onFocus={() => setIsCustomerDropdownOpen(true)}
-                    placeholder="Type phone number (017...), patient ID (P-1001), or name..."
+                    placeholder="Find patient by phone number, patient ID or name…"
                     className="w-full h-9 pl-9 pr-8 rounded-lg border border-slate-300 focus:border-emerald-500 text-xs font-normal text-slate-900 placeholder:text-slate-400 focus:outline-hidden transition shadow-2xs"
                   />
                   {customerSearchTerm && (
@@ -660,7 +792,7 @@ export const POSPage: React.FC = () => {
                       <div className="py-4 text-center text-xs text-slate-500">Searching pharmacy records...</div>
                     ) : matchedCustomers.length === 0 ? (
                       <div className="py-3 px-2 text-center text-xs text-slate-500">
-                        <span>No patient found in this pharmacy matching "{customerSearchTerm}". </span>
+                        <span>No patient found for "{customerSearchTerm}". </span>
                         <button
                           type="button"
                           onClick={() => {
@@ -670,7 +802,7 @@ export const POSPage: React.FC = () => {
                           }}
                           className="text-emerald-700 font-medium hover:underline cursor-pointer"
                         >
-                          + Register New
+                          + Add as new patient
                         </button>
                       </div>
                     ) : (
@@ -698,27 +830,31 @@ export const POSPage: React.FC = () => {
             ) : (
               /* New Customer Mode: Clean 1 Row (Name, Phone, Address only) */
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center text-xs">
+                <div className="sm:col-span-4 relative">
+                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-emerald-600 pointer-events-none" />
+                  <input
+                    type="tel"
+                    required
+                    autoFocus
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    placeholder="Phone number * (017…)"
+                    className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-hidden font-mono"
+                  />
+                </div>
                 <input
                   type="text"
                   required
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="Patient Full Name *"
+                  placeholder="Patient name *"
                   className="sm:col-span-4 h-9 px-3 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-hidden"
-                />
-                <input
-                  type="text"
-                  required
-                  value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
-                  placeholder="Contact Phone *"
-                  className="sm:col-span-4 h-9 px-3 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-hidden font-mono"
                 />
                 <input
                   type="text"
                   value={customerAddress}
                   onChange={(e) => setCustomerAddress(e.target.value)}
-                  placeholder="Address / Location (Optional)"
+                  placeholder="Address (optional)"
                   className="sm:col-span-4 h-9 px-3 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-hidden"
                 />
               </div>
@@ -751,7 +887,7 @@ export const POSPage: React.FC = () => {
                       }
                     }
                   }}
-                  placeholder="Search test by code or name (e.g. CBC, USG, Lipid, ECG, Glucose, Creatinine)... [Type to search, press Enter to add]"
+                  placeholder="Search medicine by name, generic or batch… press Enter to add the first match"
                   className="w-full h-9 pl-9 pr-8 rounded-lg border border-slate-300 focus:border-emerald-500 text-xs font-normal text-slate-900 placeholder:text-slate-400 focus:outline-hidden transition shadow-2xs"
                 />
                 {medSearch && (
@@ -833,7 +969,7 @@ export const POSPage: React.FC = () => {
 
               {/* Table Status Pill */}
               <span className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono shrink-0">
-                {cartItems.length} Test(s) ({totalUnits} Unit)
+                {cartItems.length} item{cartItems.length === 1 ? '' : 's'} · {totalUnits} qty
               </span>
 
               {/* Clear Table Button */}
@@ -856,7 +992,7 @@ export const POSPage: React.FC = () => {
               <thead className="sticky top-0 bg-slate-100 text-slate-700 font-semibold border-b border-slate-200 uppercase tracking-wider text-[11px] z-10 shadow-2xs">
                 <tr>
                   <th className="py-2.5 px-3 text-center w-10">#</th>
-                  <th className="py-2.5 px-3">DIAGNOSTIC TEST & LAB DEPARTMENT</th>
+                  <th className="py-2.5 px-3">MEDICINE</th>
                   <th className="py-2.5 px-3 text-center w-36">UNIT TYPE</th>
                   <th className="py-2.5 px-3 text-right w-24">RATE (৳)</th>
                   <th className="py-2.5 px-3 text-center w-36">QUANTITY</th>
@@ -870,9 +1006,9 @@ export const POSPage: React.FC = () => {
                   <tr>
                     <td colSpan={8} className="py-12 text-center text-slate-400">
                       <Pill className="h-8 w-8 mx-auto text-slate-300 mb-1.5" />
-                      <p className="font-semibold text-slate-800 text-xs">No diagnostic tests in table</p>
+                      <p className="font-semibold text-slate-800 text-xs">No medicine added yet</p>
                       <p className="text-[11px] text-slate-400 mt-0.5">
-                        Use the search bar above to add diagnostic tests.
+                        Search a medicine above and press Enter to add it.
                       </p>
                     </td>
                   </tr>
@@ -1027,65 +1163,76 @@ export const POSPage: React.FC = () => {
           </div>
         </div>
 
-        {/* ================= 3. FIXED BOTTOM COMPACT FINANCIAL SETTLEMENT DOCK (shrink-0) ================= */}
-        <div className="shrink-0 bg-white rounded-xl p-2 sm:p-2.5 border border-slate-200/90 shadow-2xs">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-center">
-            {/* Left Col (4 Cols): Special Invoice Discount & Payment Method */}
-            <div className="lg:col-span-4 space-y-1">
+        {/* ================= 3. PAYMENT DOCK ================= */}
+        <div className="shrink-0 bg-white rounded-xl p-2.5 border border-slate-200/90 shadow-2xs">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+            {/* Left: discount + note, payment method, seller */}
+            <div className="lg:col-span-4 space-y-1.5">
               <div className="flex items-center gap-2">
-                <span className="text-[11px] font-medium text-slate-600 shrink-0 w-[46px]">Inv Disc:</span>
-                <div className="flex items-center border border-slate-300 rounded-lg overflow-hidden flex-1 h-8">
+                <span className="text-[11px] font-medium text-slate-500 shrink-0 w-[70px]">Discount</span>
+                <div className="flex items-center border border-slate-300 rounded-lg overflow-hidden flex-1 h-8 focus-within:border-emerald-500">
                   <input
                     type="number"
                     min={0}
                     value={discountVal || ''}
                     onChange={(e) => setDiscountVal(parseFloat(e.target.value) || 0)}
                     placeholder="0"
-                    style={{ MozAppearance: 'textfield', WebkitAppearance: 'none' }}
                     className="w-full h-8 px-2 text-right font-semibold text-slate-900 text-xs focus:outline-hidden [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
                   <button
                     type="button"
-                    onClick={() =>
-                      setDiscountType(discountType === 'amount' ? 'percent' : 'amount')
-                    }
-                    className="px-2 h-8 bg-slate-100 text-[11px] font-semibold text-slate-700 hover:bg-slate-200 border-l border-slate-200 shrink-0 cursor-pointer"
+                    onClick={() => setDiscountType(discountType === 'amount' ? 'percent' : 'amount')}
+                    className="px-2.5 h-8 bg-slate-100 text-[11px] font-semibold text-slate-700 hover:bg-slate-200 border-l border-slate-200 shrink-0 cursor-pointer"
                   >
-                    {discountType === 'amount' ? 'BDT' : '%'}
+                    {discountType === 'amount' ? '৳' : '%'}
                   </button>
                 </div>
               </div>
               {hasDiscountLimit && (
-                <div className={`text-[10px] font-semibold ${invoiceDiscountCut ? 'text-rose-600' : 'text-amber-600'}`}>
+                <div className={`pl-[78px] text-[10px] font-semibold ${invoiceDiscountCut ? 'text-rose-600' : 'text-amber-600'}`}>
                   {invoiceDiscountCut
-                    ? `Discount limited to ৳${maxInvoiceDiscount.toFixed(2)} (medicine discount limits)`
-                    : `Max bill discount: ৳${maxInvoiceDiscount.toFixed(2)}`}
+                    ? `Limited to ৳${maxInvoiceDiscount.toFixed(2)} (medicine discount limits)`
+                    : `Max bill discount ৳${maxInvoiceDiscount.toFixed(2)}`}
                 </div>
               )}
-
+              {totalDiscount > 0 && (
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-medium text-slate-500 shrink-0 w-[70px]">Note</span>
+                  <div className="relative flex-1">
+                    <StickyNote className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-amber-500 pointer-events-none" />
+                    <input
+                      type="text"
+                      maxLength={300}
+                      value={discountNote}
+                      onChange={(e) => setDiscountNote(e.target.value)}
+                      placeholder="Why the discount? (e.g. regular patient, doctor's request)"
+                      className="w-full h-8 pl-8 pr-2 rounded-lg border border-amber-200 bg-amber-50/40 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:border-amber-400"
+                    />
+                  </div>
+                </div>
+              )}
               <div className="flex items-center gap-2">
-                <span className="text-[11px] font-medium text-slate-600 shrink-0 w-[46px]">Pay Via:</span>
+                <span className="text-[11px] font-medium text-slate-500 shrink-0 w-[70px]">Pay by</span>
                 <Select value={paymentMethod} onValueChange={setPaymentMethod}>
                   <SelectTrigger className="h-8 border-slate-300">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Cash">Cash at Counter</SelectItem>
-                    <SelectItem value="bKash / MFS">bKash / MFS</SelectItem>
-                    <SelectItem value="Nagad">Nagad MFS</SelectItem>
-                    <SelectItem value="Card">Card POS</SelectItem>
-                    <SelectItem value="Bank Wire">Bank Wire</SelectItem>
+                  <SelectContent className="z-[70]">
+                    <SelectItem value="Cash">Cash</SelectItem>
+                    <SelectItem value="bKash / MFS">bKash</SelectItem>
+                    <SelectItem value="Nagad">Nagad</SelectItem>
+                    <SelectItem value="Card">Card</SelectItem>
+                    <SelectItem value="Bank Wire">Bank transfer</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
-
               <div className="flex items-center gap-2">
-                <span className="text-[11px] font-medium text-slate-600 shrink-0 w-[46px]">Seller:</span>
+                <span className="text-[11px] font-medium text-slate-500 shrink-0 w-[70px]">Seller</span>
                 <Select value={sellerId || undefined} onValueChange={setSellerId}>
                   <SelectTrigger className={`h-8 ${sellers.length && !sellerId ? 'border-rose-300' : 'border-slate-300'}`}>
                     <SelectValue placeholder={sellers.length ? 'Choose seller…' : 'Loading staff…'} />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent className="z-[70]">
                     {sellers.map((s) => (
                       <SelectItem key={s.id} value={s.id}>
                         {s.name}
@@ -1098,88 +1245,124 @@ export const POSPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Middle Col (4 Cols): Subtotals & Compact Grand Total Hero */}
-            <div className="lg:col-span-4 space-y-1">
-              <div className="flex justify-between text-[11px] text-slate-500 font-medium px-1">
-                <span>Gross: ৳{grossSubtotal.toFixed(0)}</span>
-                {totalDiscount > 0 && (
-                  <span className="text-emerald-700 font-medium">
-                    Disc: -৳{totalDiscount.toFixed(0)}
-                  </span>
+            {/* Middle: bill summary */}
+            <div className="lg:col-span-4 rounded-xl bg-slate-950 text-white p-3 flex flex-col justify-between gap-2">
+              <div className="space-y-0.5 text-[11px] font-mono">
+                <div className="flex justify-between text-slate-400">
+                  <span>Subtotal</span>
+                  <span>৳{grossSubtotal.toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between text-slate-400">
+                  <span>Discount</span>
+                  <span className={totalDiscount > 0 ? 'text-amber-300' : ''}>− ৳{totalDiscount.toFixed(2)}</span>
+                </div>
+                {dueAmount > 0.009 && (
+                  <div className="flex justify-between text-rose-300">
+                    <span>Due (বাকি)</span>
+                    <span>৳{dueAmount.toFixed(2)}</span>
+                  </div>
                 )}
               </div>
-
-              {/* Compact Net Payable Hero Card */}
-              <div className="h-10 px-3.5 rounded-xl bg-slate-950 text-white flex items-center justify-between shadow-xs">
-                <div className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span className="text-[10px] tracking-wider uppercase font-semibold text-emerald-400">
-                    Net Payable
-                  </span>
-                </div>
-                <div className="text-xl font-bold font-mono text-emerald-300">
-                  ৳{grandTotal.toLocaleString()}
-                </div>
+              <div className="flex items-end justify-between border-t border-white/10 pt-2">
+                <span className="text-[10px] tracking-wider uppercase font-semibold text-emerald-400">Net payable</span>
+                <span className="text-2xl font-bold font-mono text-emerald-300 leading-none">
+                  ৳{grandTotal.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                </span>
               </div>
             </div>
 
-            {/* Right Col (4 Cols): Cash Received, Due Status & Complete Button */}
-            <div className="lg:col-span-4 space-y-1">
-              <div className="flex items-center gap-1.5">
-                <div className="flex items-center gap-1 shrink-0 text-[10px]">
-                  <button
-                    type="button"
-                    onClick={() => handleQuickPayment('full')}
-                    className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 hover:bg-emerald-200 font-medium cursor-pointer"
-                  >
-                    Paid
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleQuickPayment('half')}
-                    className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 hover:bg-slate-200 font-medium cursor-pointer"
-                  >
-                    50%
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleQuickPayment('due')}
-                    className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 hover:bg-rose-200 font-medium cursor-pointer"
-                  >
-                    Due
-                  </button>
-                </div>
+            {/* Right: paid now, cash given, change, complete */}
+            <div className="lg:col-span-4 space-y-1.5">
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-medium text-slate-500 shrink-0 w-[70px]">Paid now</span>
                 <input
                   type="number"
                   min={0}
                   value={paidAmount}
                   onChange={(e) => setPaidAmount(e.target.value)}
-                  placeholder={grandTotal ? `৳${grandTotal}` : 'Paid (৳)'}
-                  className="w-full h-8 px-2 rounded-lg border border-slate-300 text-xs font-bold font-mono text-slate-900 focus:outline-hidden focus:border-emerald-500 text-right"
+                  placeholder={grandTotal ? grandTotal.toFixed(2) : '0'}
+                  className="flex-1 min-w-0 h-8 px-2 rounded-lg border border-slate-300 text-xs font-bold font-mono text-slate-900 focus:outline-hidden focus:border-emerald-500 text-right"
                 />
-                <span
-                  className={`px-2 py-1 rounded-lg text-[11px] font-mono font-semibold shrink-0 ${
-                    dueAmount <= 0
-                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                      : 'bg-amber-50 text-amber-800 border border-amber-200'
-                  }`}
+                <button
+                  type="button"
+                  onClick={() => handleQuickPayment('full')}
+                  className="h-8 px-2 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 text-[11px] font-semibold cursor-pointer"
                 >
-                  {dueAmount <= 0 ? 'Zero Due' : `Due: ৳${dueAmount.toFixed(0)}`}
-                </span>
+                  Full
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleQuickPayment('due')}
+                  className="h-8 px-2 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 text-[11px] font-semibold cursor-pointer"
+                >
+                  All due
+                </button>
               </div>
 
-              {/* Complete Order Button */}
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-medium text-slate-500 shrink-0 w-[70px]">Cash given</span>
+                <div className="relative flex-1 min-w-0">
+                  <Banknote className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+                  <input
+                    type="number"
+                    min={0}
+                    value={cashGiven}
+                    onChange={(e) => setCashGiven(e.target.value)}
+                    placeholder="Patient gave"
+                    className={`w-full h-8 pl-8 pr-2 rounded-lg border text-xs font-bold font-mono text-slate-900 focus:outline-hidden text-right ${
+                      cashShort ? 'border-rose-300 focus:border-rose-500' : 'border-slate-300 focus:border-emerald-500'
+                    }`}
+                  />
+                </div>
+                <div
+                  className={`h-8 min-w-[118px] px-2.5 rounded-lg flex items-center justify-between gap-1.5 border text-[11px] font-semibold ${
+                    cashShort
+                      ? 'bg-rose-50 border-rose-200 text-rose-700'
+                      : cashNum !== null && changeBack > 0.009
+                      ? 'bg-emerald-600 border-emerald-600 text-white'
+                      : 'bg-slate-50 border-slate-200 text-slate-500'
+                  }`}
+                >
+                  <ArrowRightLeft className="h-3.5 w-3.5 shrink-0" />
+                  <span>{cashShort ? 'Short' : 'Change'}</span>
+                  <span className="font-mono font-bold">৳{Math.abs(cashNum === null ? 0 : changeBack).toFixed(2)}</span>
+                </div>
+              </div>
+              {cashSuggestions.length > 0 && (
+                <div className="flex items-center gap-1 pl-[78px] flex-wrap">
+                  {cashSuggestions.map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setCashGiven(String(v))}
+                      className={`h-6 px-2 rounded-md border text-[10.5px] font-mono font-semibold cursor-pointer transition ${
+                        cashNum === v
+                          ? 'bg-slate-900 border-slate-900 text-white'
+                          : 'bg-white border-slate-200 text-slate-600 hover:border-emerald-300 hover:text-emerald-700'
+                      }`}
+                    >
+                      ৳{v}
+                    </button>
+                  ))}
+                  {cashGiven !== '' && (
+                    <button type="button" onClick={() => setCashGiven('')} className="h-6 px-1.5 text-[10.5px] text-slate-400 hover:text-rose-600 cursor-pointer">
+                      clear
+                    </button>
+                  )}
+                </div>
+              )}
+
               <button
                 type="submit"
                 disabled={isSubmitting || cartItems.length === 0}
-                className="w-full h-8.5 rounded-xl bg-emerald-600 text-white font-bold text-xs tracking-wide shadow-xs hover:bg-emerald-700 active:scale-[0.99] transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full h-10 rounded-xl bg-emerald-600 text-white font-bold text-sm tracking-wide shadow-xs hover:bg-emerald-700 active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isSubmitting ? (
                   <div className="h-4 w-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
                 ) : (
                   <>
-                    <Receipt className="h-3.5 w-3.5" />
-                    <span>Complete & Print Slip</span>
+                    <Printer className="h-4 w-4" />
+                    <span>Complete & Print Receipt</span>
                   </>
                 )}
               </button>

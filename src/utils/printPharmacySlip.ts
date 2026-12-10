@@ -19,6 +19,9 @@ export interface PrintPharmacyInvoiceData {
   paymentMethod?: string | null;
   createdAt?: string | Date;
   sellerName?: string | null;
+  discountNote?: string | null;
+  cashReceived?: number | string | null;
+  changeAmount?: number | string | null;
   items: Array<{
     name: string;
     generic?: string;
@@ -41,7 +44,8 @@ export interface PharmacyInfo {
   email?: string | null;
 }
 
-export const printPharmacySlip = (
+/** Full-page (A4) cash memo, kept for office copies */
+export const printPharmacyA4Slip = (
   invoice: PrintPharmacyInvoiceData,
   pharmacy?: PharmacyInfo | null
 ) => {
@@ -511,3 +515,6 @@ export const printPharmacySlip = (
     }, 1200);
   }, 300);
 };
+
+export { printPharmacySlip, getReceiptPaper, setReceiptPaper } from './printThermalReceipt';
+export type { ReceiptPaper } from './printThermalReceipt';
