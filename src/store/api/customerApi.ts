@@ -14,6 +14,9 @@ export interface PharmacyCustomer {
   refDoctor?: string | null;
   totalOrders: number;
   totalSpent: string;
+  /** can log in to the Netro Pharmacy app */
+  appMember?: boolean;
+  memberSince?: string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -141,6 +144,16 @@ export interface CreateCustomerPayload {
   refDoctor?: string;
 }
 
+/** App membership of a customer */
+export interface MembershipInfo {
+  customerId: string;
+  appMember: boolean;
+  memberCode: string | null;
+  passwordSet: boolean;
+  memberSince: string | null;
+  lastLoginAt: string | null;
+}
+
 export const customerApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getPharmacyCustomers: builder.query<
@@ -184,6 +197,24 @@ export const customerApi = baseApi.injectEndpoints({
       invalidatesTags: ['Customers'],
     }),
 
+    // ---- app membership (customer can log in to the Netro Pharmacy app)
+    getMembership: builder.query<{ data: MembershipInfo }, string>({
+      query: (id) => `/pharmacy-customers/${id}/membership`,
+      providesTags: ['Membership'],
+    }),
+    giveMembership: builder.mutation<{ message: string; data: MembershipInfo }, string>({
+      query: (id) => ({ url: `/pharmacy-customers/${id}/membership`, method: 'POST' }),
+      invalidatesTags: ['Membership', 'Customers'],
+    }),
+    removeMembership: builder.mutation<{ message: string; data: MembershipInfo }, string>({
+      query: (id) => ({ url: `/pharmacy-customers/${id}/membership`, method: 'DELETE' }),
+      invalidatesTags: ['Membership', 'Customers'],
+    }),
+    resetMemberPassword: builder.mutation<{ message: string; data: MembershipInfo }, string>({
+      query: (id) => ({ url: `/pharmacy-customers/${id}/membership/reset-password`, method: 'POST' }),
+      invalidatesTags: ['Membership'],
+    }),
+
     updatePharmacyCustomer: builder.mutation<
       { success: boolean; message: string; data: PharmacyCustomer },
       { id: string; data: Partial<CreateCustomerPayload> & { isActive?: boolean } }
@@ -205,5 +236,9 @@ export const {
   useUpdatePharmacyCustomerMutation,
   useGetCustomerHistoryQuery,
   useSettleCustomerDueMutation,
+  useGetMembershipQuery,
+  useGiveMembershipMutation,
+  useRemoveMembershipMutation,
+  useResetMemberPasswordMutation,
 } = customerApi;
 

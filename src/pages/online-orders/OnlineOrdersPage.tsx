@@ -1,0 +1,608 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  AlertTriangle,
+  Bike,
+  CheckCircle2,
+  ChevronRight,
+  ClipboardCheck,
+  Clock,
+  ExternalLink,
+  FileImage,
+  Loader2,
+  MapPin,
+  Package,
+  Phone,
+  RefreshCw,
+  Search,
+  Settings2,
+  ShoppingBag,
+  Smartphone,
+  Store,
+  X,
+  XCircle,
+} from 'lucide-react';
+import { useAppSelector } from '../../store/hooks';
+import {
+  useGetOnlineOrdersQuery,
+  useGetOnlineOrderQuery,
+  useUpdateOnlineOrderStatusMutation,
+  useGetOnlineOrderSettingsQuery,
+  useUpdateOnlineOrderSettingsMutation,
+  type OnlineOrder,
+  type OnlineOrderStatus,
+} from '../../store/api/onlineOrderApi';
+
+const tk = (n: number | string) => `৳${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const timeAgo = (d: string) => {
+  const m = Math.floor((Date.now() - new Date(d).getTime()) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h} h ago`;
+  return new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+};
+const when = (d: string) => new Date(d).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+export const STATUS: Record<OnlineOrderStatus, { label: string; chip: string; dot: string; icon: React.ElementType }> = {
+  pending: { label: 'New order', chip: 'bg-rose-50 text-rose-700 border-rose-200', dot: 'bg-rose-500', icon: Clock },
+  confirmed: { label: 'Confirmed', chip: 'bg-sky-50 text-sky-700 border-sky-200', dot: 'bg-sky-500', icon: ClipboardCheck },
+  packed: { label: 'Packed', chip: 'bg-violet-50 text-violet-700 border-violet-200', dot: 'bg-violet-500', icon: Package },
+  out_for_delivery: { label: 'Out for delivery', chip: 'bg-amber-50 text-amber-800 border-amber-200', dot: 'bg-amber-500', icon: Bike },
+  ready_for_pickup: { label: 'Ready for pickup', chip: 'bg-amber-50 text-amber-800 border-amber-200', dot: 'bg-amber-500', icon: Store },
+  completed: { label: 'Delivered', chip: 'bg-emerald-50 text-emerald-700 border-emerald-200', dot: 'bg-emerald-500', icon: CheckCircle2 },
+  cancelled: { label: 'Cancelled', chip: 'bg-slate-100 text-slate-500 border-slate-200', dot: 'bg-slate-400', icon: XCircle },
+};
+
+const ACTION_LABEL: Partial<Record<OnlineOrderStatus, string>> = {
+  confirmed: 'Confirm order',
+  packed: 'Mark packed',
+  out_for_delivery: 'Send out for delivery',
+  ready_for_pickup: 'Ready for pickup',
+  completed: 'Mark delivered',
+};
+
+const TABS: { id: string; label: string }[] = [
+  { id: 'pending', label: 'New' },
+  { id: 'active', label: 'All open' },
+  { id: 'confirmed', label: 'Confirmed' },
+  { id: 'packed', label: 'Packed' },
+  { id: 'out_for_delivery', label: 'On the way' },
+  { id: 'ready_for_pickup', label: 'Pickup' },
+  { id: 'completed', label: 'Delivered' },
+  { id: 'cancelled', label: 'Cancelled' },
+  { id: 'all', label: 'All' },
+];
+
+const StatusChip: React.FC<{ status: OnlineOrderStatus }> = ({ status }) => {
+  const s = STATUS[status];
+  return (
+    <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10.5px] font-bold ${s.chip}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${s.dot}`} />
+      {s.label}
+    </span>
+  );
+};
+
+export const OnlineOrdersPage: React.FC = () => {
+  const { user, pharmacy } = useAppSelector((s) => s.auth);
+  const canSettings = user?.role === 'owner' || user?.role === 'manager';
+  const [tab, setTab] = useState('pending');
+  const [search, setSearch] = useState('');
+  const [q, setQ] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setQ(search.trim()), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+  const { data, isLoading, isFetching, refetch } = useGetOnlineOrdersQuery({ status: tab, search: q || undefined }, { pollingInterval: 20000 });
+  const orders = data?.data || [];
+  const counts = data?.counts || {};
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!selectedId && orders.length) setSelectedId(orders[0].id);
+    if (selectedId && orders.length && !orders.some((o) => o.id === selectedId)) setSelectedId(orders[0].id);
+  }, [orders, selectedId]);
+  const [showSettings, setShowSettings] = useState(false);
+
+  return (
+    <div className="max-w-7xl mx-auto space-y-4 pb-16 text-dark">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="h-11 w-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-sm shadow-emerald-600/30">
+            <Smartphone className="h-5 w-5" />
+          </div>
+          <div>
+            <h1 className="text-xl font-black tracking-tight">Online Orders</h1>
+            <p className="text-xs text-slate-500">Orders from the Netro Pharmacy customer app · the customer gets a notification at every step</p>
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="inline-flex items-center gap-1.5 px-3 h-10 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-600 hover:text-emerald-700 cursor-pointer"
+          >
+            <RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} /> Refresh
+          </button>
+          {canSettings && (
+            <button
+              type="button"
+              onClick={() => setShowSettings((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 h-10 rounded-xl border text-xs font-bold cursor-pointer ${
+                showSettings ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-slate-200 text-slate-600 hover:text-emerald-700'
+              }`}
+            >
+              <Settings2 className="h-4 w-4" /> Order settings
+            </button>
+          )}
+        </div>
+      </div>
+
+      {!pharmacy?.isMainBranch && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex gap-2">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          Online orders go to the main branch. This pharmacy is not the main branch, so new orders will not arrive here.
+        </div>
+      )}
+
+      {showSettings && canSettings && <SettingsCard />}
+
+      {/* Tabs + search */}
+      <div className="bg-white rounded-3xl border border-slate-100 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex gap-1 overflow-x-auto no-scrollbar">
+          {TABS.map((t) => {
+            const n = counts[t.id] || 0;
+            const on = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setTab(t.id);
+                  setSelectedId(null);
+                }}
+                className={`shrink-0 inline-flex items-center gap-1.5 px-3 h-9 rounded-xl text-xs font-bold transition cursor-pointer ${
+                  on ? 'bg-emerald-600 text-white' : 'text-slate-500 hover:bg-slate-50 hover:text-dark'
+                }`}
+              >
+                {t.label}
+                {n > 0 && (
+                  <span
+                    className={`min-w-5 h-5 px-1.5 rounded-full text-[10px] flex items-center justify-center ${
+                      on ? 'bg-white/20 text-white' : t.id === 'pending' ? 'bg-rose-500 text-white' : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {n}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        <div className="relative lg:w-72">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Order no, name or phone…"
+            className="w-full h-9 pl-9 pr-3 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white"
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,380px)_1fr] gap-4 items-start">
+        {/* List */}
+        <div className="space-y-2.5">
+          {isLoading ? (
+            <div className="h-40 flex items-center justify-center text-slate-400">
+              <Loader2 className="h-6 w-6 animate-spin" />
+            </div>
+          ) : orders.length === 0 ? (
+            <div className="bg-white rounded-3xl border border-dashed border-slate-200 p-10 text-center">
+              <ShoppingBag className="h-8 w-8 text-slate-300 mx-auto" />
+              <div className="text-sm font-bold mt-2">No orders here</div>
+              <div className="text-xs text-slate-500 mt-1">{tab === 'pending' ? 'New orders from the app will show here.' : 'Try another tab.'}</div>
+            </div>
+          ) : (
+            orders.map((o) => <OrderCard key={o.id} order={o} active={o.id === selectedId} onClick={() => setSelectedId(o.id)} />)
+          )}
+        </div>
+
+        {/* Detail */}
+        <div className="lg:sticky lg:top-0">
+          {selectedId ? (
+            <OrderDetail id={selectedId} />
+          ) : (
+            <div className="bg-white rounded-3xl border border-slate-100 p-10 text-center text-xs text-slate-400">Choose an order to see it.</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const OrderCard: React.FC<{ order: OnlineOrder; active: boolean; onClick: () => void }> = ({ order: o, active, onClick }) => {
+  const items = Array.isArray(o.items) ? o.items : [];
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`w-full text-left bg-white rounded-3xl border p-4 transition cursor-pointer ${
+        active ? 'border-emerald-400 ring-2 ring-emerald-100' : 'border-slate-100 hover:border-slate-200'
+      } ${o.status === 'pending' ? 'shadow-[0_0_0_1px_rgba(244,63,94,0.15)]' : ''}`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="font-mono text-[11px] text-slate-400">#{o.orderNo}</div>
+          <div className="font-bold text-sm truncate">{o.customerName}</div>
+        </div>
+        <StatusChip status={o.status} />
+      </div>
+      <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
+        <span className="flex items-center gap-2">
+          <span>{items.length} item{items.length === 1 ? '' : 's'}</span>
+          <span className="inline-flex items-center gap-1">
+            {o.fulfillment === 'pickup' ? <Store className="h-3 w-3" /> : <Bike className="h-3 w-3" />}
+            {o.fulfillment === 'pickup' ? 'Pickup' : 'Delivery'}
+          </span>
+          {o.prescriptionUrl && (
+            <span className="inline-flex items-center gap-1 text-violet-600">
+              <FileImage className="h-3 w-3" /> Rx
+            </span>
+          )}
+        </span>
+        <span className="font-mono font-black text-dark text-sm">{tk(o.total)}</span>
+      </div>
+      <div className="mt-1.5 flex items-center justify-between text-[10.5px] text-slate-400">
+        <span>{timeAgo(o.createdAt)}</span>
+        <ChevronRight className="h-3.5 w-3.5" />
+      </div>
+    </button>
+  );
+};
+
+const OrderDetail: React.FC<{ id: string }> = ({ id }) => {
+  const { data: o, isLoading, isFetching } = useGetOnlineOrderQuery(id, { pollingInterval: 20000 });
+  const [update, { isLoading: saving }] = useUpdateOnlineOrderStatusMutation();
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    setMsg(null);
+    setCancelOpen(false);
+    setReason('');
+  }, [id]);
+
+  const next = useMemo(() => (o?.nextStatuses || []).filter((s) => s !== 'cancelled'), [o]);
+  const canCancel = (o?.nextStatuses || []).includes('cancelled');
+
+  const go = async (status: OnlineOrderStatus, why?: string) => {
+    setMsg(null);
+    try {
+      const res = await update({ id, status, reason: why }).unwrap();
+      setMsg({ ok: true, text: res.message });
+      setCancelOpen(false);
+      setReason('');
+    } catch (e: any) {
+      setMsg({ ok: false, text: e?.data?.message || 'Could not update the order.' });
+    }
+  };
+
+  if (isLoading || !o) {
+    return (
+      <div className="bg-white rounded-3xl border border-slate-100 h-64 flex items-center justify-center text-slate-400">
+        <Loader2 className="h-6 w-6 animate-spin" />
+      </div>
+    );
+  }
+  const items = Array.isArray(o.items) ? o.items : [];
+  const steps: OnlineOrderStatus[] = ['pending', 'confirmed', 'packed', o.fulfillment === 'pickup' ? 'ready_for_pickup' : 'out_for_delivery', 'completed'];
+  const reached = new Set((o.timeline || []).map((t) => t.status));
+  const isImage = o.prescriptionUrl && !/\.pdf($|\?)/i.test(o.prescriptionUrl);
+
+  return (
+    <div className="bg-white rounded-3xl border border-slate-100 overflow-hidden">
+      {/* head */}
+      <div className="p-5 border-b border-slate-100 bg-gradient-to-r from-emerald-50/60 via-white to-white">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="font-mono text-xs text-slate-400 flex items-center gap-2">
+              #{o.orderNo} {isFetching && <Loader2 className="h-3 w-3 animate-spin" />}
+            </div>
+            <div className="text-lg font-black">{o.customerName}</div>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500 mt-0.5">
+              <a href={`tel:${o.phone}`} className="inline-flex items-center gap-1 text-emerald-700 font-semibold hover:underline">
+                <Phone className="h-3 w-3" /> {o.phone}
+              </a>
+              {o.member?.memberCode && <span className="font-mono">Member {o.member.memberCode}</span>}
+              <span>Ordered {when(o.createdAt)}</span>
+            </div>
+          </div>
+          <StatusChip status={o.status} />
+        </div>
+
+        {/* progress */}
+        {o.status !== 'cancelled' && (
+          <div className="mt-4 flex items-center">
+            {steps.map((s, i) => {
+              const done = reached.has(s) || o.status === s;
+              const Icon = STATUS[s].icon;
+              return (
+                <React.Fragment key={s}>
+                  <div className="flex flex-col items-center gap-1 w-16 shrink-0">
+                    <span className={`h-8 w-8 rounded-full flex items-center justify-center ${done ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-400'}`}>
+                      <Icon className="h-4 w-4" />
+                    </span>
+                    <span className={`text-[9.5px] font-bold text-center leading-tight ${done ? 'text-emerald-700' : 'text-slate-400'}`}>
+                      {STATUS[s].label}
+                    </span>
+                  </div>
+                  {i < steps.length - 1 && <div className={`flex-1 h-0.5 -mt-4 ${reached.has(steps[i + 1]) ? 'bg-emerald-500' : 'bg-slate-200'}`} />}
+                </React.Fragment>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="p-5 grid md:grid-cols-2 gap-4">
+        {/* where */}
+        <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 text-xs space-y-1.5">
+          <div className="font-bold flex items-center gap-1.5">
+            {o.fulfillment === 'pickup' ? <Store className="h-4 w-4 text-emerald-600" /> : <MapPin className="h-4 w-4 text-emerald-600" />}
+            {o.fulfillment === 'pickup' ? 'Customer will pick up at the counter' : 'Home delivery'}
+          </div>
+          {o.deliveryAddress && <div className="text-slate-600">{o.deliveryAddress}</div>}
+          {o.note && (
+            <div className="text-slate-600">
+              <b>Note:</b> {o.note}
+            </div>
+          )}
+          <div className="text-slate-500">Payment: {o.paymentMethod}</div>
+        </div>
+
+        {/* prescription */}
+        <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 text-xs">
+          <div className="font-bold flex items-center gap-1.5 mb-2">
+            <FileImage className="h-4 w-4 text-violet-600" /> Prescription
+          </div>
+          {o.prescriptionUrl ? (
+            <a href={o.prescriptionUrl} target="_blank" rel="noreferrer" className="flex items-center gap-3 group">
+              {isImage ? (
+                <img src={o.prescriptionUrl} alt="Prescription" className="h-16 w-16 rounded-xl object-cover border border-slate-200" />
+              ) : (
+                <span className="h-16 w-16 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-[10px] font-bold">PDF</span>
+              )}
+              <span className="text-violet-700 font-semibold group-hover:underline inline-flex items-center gap-1">
+                Open full size <ExternalLink className="h-3 w-3" />
+              </span>
+            </a>
+          ) : (
+            <div className="text-slate-400">No prescription attached.</div>
+          )}
+        </div>
+      </div>
+
+      {/* items */}
+      <div className="px-5">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="text-[10.5px] uppercase tracking-wide text-slate-400 border-b border-slate-100">
+              <th className="text-left py-2 font-bold">Medicine</th>
+              <th className="text-right py-2 font-bold">Qty</th>
+              <th className="text-right py-2 font-bold">Rate</th>
+              <th className="text-right py-2 font-bold">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((it, i) => (
+              <tr key={`${it.medicineId}-${i}`} className="border-b border-slate-50">
+                <td className="py-2">
+                  <div className="font-semibold">{it.name}</div>
+                  <div className="text-[10.5px] text-slate-400">{it.generic}</div>
+                </td>
+                <td className="py-2 text-right font-mono">
+                  {it.quantity} {it.unitType === 'strip' ? 'strip' : 'pc'}
+                </td>
+                <td className="py-2 text-right font-mono">{tk(it.unitPrice)}</td>
+                <td className="py-2 text-right font-mono font-bold">{tk(it.totalPrice)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="py-3 space-y-1 text-xs">
+          <div className="flex justify-between text-slate-500">
+            <span>Medicines</span>
+            <span className="font-mono">{tk(o.subtotal)}</span>
+          </div>
+          {Number(o.deliveryCharge) > 0 && (
+            <div className="flex justify-between text-slate-500">
+              <span>Delivery charge</span>
+              <span className="font-mono">{tk(o.deliveryCharge)}</span>
+            </div>
+          )}
+          <div className="flex justify-between items-center pt-1 border-t border-slate-100">
+            <span className="font-bold">Collect from customer</span>
+            <span className="font-mono font-black text-lg text-emerald-700">{tk(o.total)}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* actions */}
+      <div className="px-5 pb-5 space-y-3">
+        {msg && (
+          <div className={`p-2.5 rounded-2xl text-[11px] font-semibold ${msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-700'}`}>{msg.text}</div>
+        )}
+        {o.status === 'completed' && o.invoiceId && (
+          <Link
+            to={`/invoices/${o.invoiceId}`}
+            className="flex items-center justify-between p-3 rounded-2xl bg-emerald-50 border border-emerald-100 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+          >
+            <span>Sale invoice {o.invoiceNo} (stock was updated)</span>
+            <ChevronRight className="h-4 w-4" />
+          </Link>
+        )}
+        {o.status === 'cancelled' && o.cancelReason && (
+          <div className="p-3 rounded-2xl bg-slate-50 border border-slate-100 text-xs text-slate-600">
+            <b>Cancelled:</b> {o.cancelReason}
+          </div>
+        )}
+        {(next.length > 0 || canCancel) && (
+          <div className="flex flex-wrap gap-2">
+            {next.map((s) => (
+              <button
+                key={s}
+                type="button"
+                disabled={saving}
+                onClick={() => go(s)}
+                className="flex-1 min-w-40 h-11 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm shadow-emerald-600/25 cursor-pointer disabled:opacity-50"
+              >
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : React.createElement(STATUS[s].icon, { className: 'h-4 w-4' })}
+                {ACTION_LABEL[s] || STATUS[s].label}
+              </button>
+            ))}
+            {canCancel && (
+              <button
+                type="button"
+                onClick={() => setCancelOpen(true)}
+                className="h-11 px-4 rounded-2xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-sm font-bold cursor-pointer"
+              >
+                Cancel order
+              </button>
+            )}
+          </div>
+        )}
+        {next.includes('completed') && (
+          <p className="text-[10.5px] text-slate-500">"Mark delivered" takes the medicines out of stock and makes a normal sale invoice for {tk(o.subtotal)}.</p>
+        )}
+
+        {/* timeline */}
+        <div className="pt-2">
+          <div className="text-[10.5px] font-bold uppercase tracking-wide text-slate-400 mb-2">History</div>
+          <ol className="space-y-2">
+            {[...(o.timeline || [])].reverse().map((t, i) => (
+              <li key={i} className="flex gap-2.5 text-xs">
+                <span className={`mt-1 h-2 w-2 rounded-full shrink-0 ${STATUS[t.status]?.dot || 'bg-slate-300'}`} />
+                <span className="flex-1">
+                  <b>{STATUS[t.status]?.label || t.status}</b>
+                  <span className="text-slate-500"> · {t.by || (t.byType === 'customer' ? 'Customer' : 'Pharmacy')}</span>
+                  {t.note && <span className="text-slate-500"> — {t.note}</span>}
+                </span>
+                <span className="text-slate-400 text-[10.5px] whitespace-nowrap">{when(t.at)}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </div>
+
+      {cancelOpen && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-900/50" onClick={() => !saving && setCancelOpen(false)} />
+          <div className="relative w-full max-w-sm bg-white rounded-3xl shadow-2xl p-6">
+            <button type="button" onClick={() => setCancelOpen(false)} className="absolute right-4 top-4 h-8 w-8 rounded-full text-slate-400 hover:bg-slate-100 flex items-center justify-center cursor-pointer">
+              <X className="h-4 w-4" />
+            </button>
+            <h3 className="text-base font-black">Cancel order #{o.orderNo}?</h3>
+            <p className="text-xs text-slate-500 mt-1">The customer gets a notification with this reason.</p>
+            <textarea
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              maxLength={300}
+              rows={3}
+              placeholder="e.g. This medicine is out of stock"
+              className="mt-3 w-full rounded-2xl border border-slate-200 p-3 text-xs focus:outline-none focus:ring-1 focus:ring-rose-400"
+            />
+            <div className="flex flex-wrap gap-1.5 mt-2">
+              {['Out of stock', 'Customer not reachable', 'Prescription needed', 'Address too far'].map((r) => (
+                <button key={r} type="button" onClick={() => setReason(r)} className="px-2 py-1 rounded-lg bg-slate-100 text-[10.5px] font-semibold text-slate-600 hover:bg-slate-200 cursor-pointer">
+                  {r}
+                </button>
+              ))}
+            </div>
+            <div className="mt-5 flex gap-2">
+              <button type="button" onClick={() => setCancelOpen(false)} className="flex-1 h-10 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 cursor-pointer">
+                Keep order
+              </button>
+              <button
+                type="button"
+                disabled={saving || !reason.trim()}
+                onClick={() => go('cancelled', reason.trim())}
+                className="flex-1 h-10 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                Yes, cancel order
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const SettingsCard: React.FC = () => {
+  const { data: s, isLoading } = useGetOnlineOrderSettingsQuery();
+  const [save, { isLoading: saving }] = useUpdateOnlineOrderSettingsMutation();
+  const [form, setForm] = useState({ onlineOrdersEnabled: true, deliveryEnabled: true, pickupEnabled: true, deliveryCharge: '0' });
+  const [msg, setMsg] = useState<string | null>(null);
+  useEffect(() => {
+    if (s)
+      setForm({
+        onlineOrdersEnabled: s.onlineOrdersEnabled,
+        deliveryEnabled: s.deliveryEnabled,
+        pickupEnabled: s.pickupEnabled,
+        deliveryCharge: String(s.deliveryCharge),
+      });
+  }, [s]);
+  const toggle = (k: 'onlineOrdersEnabled' | 'deliveryEnabled' | 'pickupEnabled', label: string, hint: string) => (
+    <label className="flex items-start gap-3 p-3 rounded-2xl border border-slate-100 bg-slate-50/60 cursor-pointer">
+      <input type="checkbox" checked={form[k]} onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.checked }))} className="mt-0.5 h-4 w-4 accent-emerald-600" />
+      <span>
+        <span className="block text-xs font-bold">{label}</span>
+        <span className="block text-[10.5px] text-slate-500">{hint}</span>
+      </span>
+    </label>
+  );
+  if (isLoading) return null;
+  return (
+    <div className="bg-white rounded-3xl border border-emerald-100 p-4 space-y-3">
+      <div className="text-sm font-black flex items-center gap-2">
+        <Settings2 className="h-4 w-4 text-emerald-600" /> Online order settings
+      </div>
+      <div className="grid md:grid-cols-4 gap-3">
+        {toggle('onlineOrdersEnabled', 'Take online orders', 'Off = the app shows "closed"')}
+        {toggle('deliveryEnabled', 'Home delivery', 'Customer gives an address')}
+        {toggle('pickupEnabled', 'Pickup at counter', 'Customer collects it')}
+        <label className="p-3 rounded-2xl border border-slate-100 bg-slate-50/60">
+          <span className="block text-xs font-bold">Delivery charge (৳)</span>
+          <input
+            type="number"
+            min={0}
+            value={form.deliveryCharge}
+            onChange={(e) => setForm((f) => ({ ...f, deliveryCharge: e.target.value }))}
+            className="mt-1 w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-sm font-mono focus:outline-none focus:ring-1 focus:ring-emerald-500"
+          />
+        </label>
+      </div>
+      <div className="flex items-center justify-end gap-3">
+        {msg && <span className="text-xs text-emerald-700 font-semibold">{msg}</span>}
+        <button
+          type="button"
+          disabled={saving}
+          onClick={async () => {
+            setMsg(null);
+            try {
+              const r = await save({ ...form, deliveryCharge: Number(form.deliveryCharge) || 0 }).unwrap();
+              setMsg(r.message);
+            } catch (e: any) {
+              setMsg(e?.data?.message || 'Could not save.');
+            }
+          }}
+          className="h-10 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+        >
+          {saving ? 'Saving…' : 'Save settings'}
+        </button>
+      </div>
+    </div>
+  );
+};

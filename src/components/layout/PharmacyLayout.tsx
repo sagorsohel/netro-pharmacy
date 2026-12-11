@@ -15,7 +15,14 @@ export const PharmacyLayout: React.FC = () => {
   const { data: me } = useGetPharmacyMeQuery(undefined, { refetchOnFocus: true, refetchOnMountOrArgChange: 60 });
   useEffect(() => {
     const u = me?.data?.user;
-    if (u) dispatch(updateProfile({ user: { role: u.role, name: u.name, permissions: u.permissions ?? null } }));
+    const p = (me?.data as { pharmacy?: { isMainBranch?: boolean } } | undefined)?.pharmacy;
+    if (u)
+      dispatch(
+        updateProfile({
+          user: { role: u.role, name: u.name, permissions: u.permissions ?? null },
+          ...(p ? { pharmacy: { isMainBranch: Boolean(p.isMainBranch) } } : {}),
+        })
+      );
   }, [me, dispatch]);
 
   // every new page starts at the top of the content area

@@ -27,6 +27,8 @@ import {
   type CustomerPayment,
 } from '../../store/api/customerApi';
 import { useAppSelector } from '../../store/hooks';
+import { MembershipCard } from '../../components/customers/MembershipCard';
+import { canAccess } from '../../lib/permissions';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 
 const n = (v: unknown) => {
@@ -289,7 +291,7 @@ type Tab = 'timeline' | 'purchases' | 'payments';
 
 export const CustomerDetailsPage: React.FC = () => {
   const { id = '' } = useParams();
-  const { pharmacy } = useAppSelector((s) => s.auth);
+  const { pharmacy, user } = useAppSelector((s) => s.auth);
   const { data, isLoading, isError } = useGetCustomerHistoryQuery(id, { skip: !id });
   const h = data?.data;
   const [tab, setTab] = useState<Tab>('timeline');
@@ -405,6 +407,9 @@ export const CustomerDetailsPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* App membership (customer app login) */}
+      <MembershipCard customerId={c.id} name={c.name} phone={c.phone} canEdit={canAccess(user, 'customers')} />
 
       {s.unrecordedDueInvoices > 0 && (
         <div className="p-3 rounded-2xl bg-amber-50 border border-amber-100 text-amber-800 text-[11px] flex gap-2">

@@ -18,7 +18,9 @@ import {
   TrendingUp,
   Wallet,
   Contact,
+  Smartphone,
 } from 'lucide-react';
+import { useGetOnlineOrderSummaryQuery } from '../../store/api/onlineOrderApi';
 
 export const PharmacySidebar: React.FC = () => {
   const dispatch = useAppDispatch();
@@ -41,11 +43,18 @@ export const PharmacySidebar: React.FC = () => {
     expenses: 'expenses',
     suppliers: 'suppliers',
     'product-settings': 'product_settings',
+    'online-orders': 'online_orders',
   };
+
+  // new orders from the customer app (main branch only)
+  const showOrders = Boolean(pharmacy?.isMainBranch) && allowed.includes('online_orders');
+  const { data: orderSummary } = useGetOnlineOrderSummaryQuery(undefined, { skip: !showOrders, pollingInterval: 30000 });
+  const badges: Record<string, number> = { 'online-orders': orderSummary?.pending || 0 };
 
   const allNavItems = [
     { id: 'dashboard', path: '/dashboard', label: 'Dashboard', icon: LayoutGrid },
     { id: 'pos', path: '/pos', label: 'POS Billing Counter', icon: ShoppingCart },
+    ...(pharmacy?.isMainBranch ? [{ id: 'online-orders', path: '/online-orders', label: 'Online Orders', icon: Smartphone }] : []),
     { id: 'inventory', path: '/inventory', label: 'Medicine Stock', icon: Pill },
     { id: 'stock-in', path: '/inventory/stock-in', label: 'Add Medicine', icon: PlusCircle },
     { id: 'purchases', path: '/purchases', label: 'Purchase History', icon: History },
@@ -99,7 +108,12 @@ export const PharmacySidebar: React.FC = () => {
               }`}
             >
               <Icon className={`h-4 w-4 ${active ? 'text-white' : 'text-slate-500'}`} />
-              <span>{item.label}</span>
+              <span className="flex-1">{item.label}</span>
+              {badges[item.id] > 0 && (
+                <span className={`min-w-5 h-5 px-1.5 rounded-full text-[10px] font-black flex items-center justify-center ${active ? 'bg-white text-emerald-700' : 'bg-rose-500 text-white'}`}>
+                  {badges[item.id]}
+                </span>
+              )}
             </Link>
           );
         })}

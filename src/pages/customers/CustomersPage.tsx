@@ -170,7 +170,14 @@ export const CustomersPage: React.FC = () => {
                           {c.name.slice(0, 1).toUpperCase()}
                         </span>
                         <span className="min-w-0">
-                          <span className="block font-semibold group-hover:text-primary truncate">{c.name}</span>
+                          <span className="flex items-center gap-1.5 font-semibold group-hover:text-primary truncate">
+                            <span className="truncate">{c.name}</span>
+                            {c.appMember && (
+                              <span className="shrink-0 text-[9px] font-black uppercase tracking-wide px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800" title="Can log in to the customer app">
+                                App member
+                              </span>
+                            )}
+                          </span>
                           <span className="block text-[10.5px] text-slate-400 font-mono">
                             <Phone className="h-3 w-3 inline -mt-0.5" /> {c.phone} · {c.customerCode}
                           </span>

@@ -9,6 +9,8 @@ export interface PharmacyOutletInfo {
   phone: string;
   licenseNo?: string;
   email?: string | null;
+  /** the main branch receives online orders from the customer app */
+  isMainBranch?: boolean;
 }
 
 export interface PharmacyUser {

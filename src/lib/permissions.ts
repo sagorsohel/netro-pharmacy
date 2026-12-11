@@ -12,7 +12,8 @@ export type PermissionKey =
   | 'profit_loss'
   | 'expenses'
   | 'suppliers'
-  | 'product_settings';
+  | 'product_settings'
+  | 'online_orders';
 
 export const PERMISSIONS: { key: PermissionKey; label: string; desc: string; path: string }[] = [
   { key: 'dashboard', label: 'Dashboard', desc: 'Totals, profit and charts', path: '/dashboard' },
@@ -26,6 +27,7 @@ export const PERMISSIONS: { key: PermissionKey; label: string; desc: string; pat
   { key: 'expenses', label: 'Expenses', desc: 'Rent, salary, bills', path: '/expenses' },
   { key: 'suppliers', label: 'Supplier Depots', desc: 'Suppliers, their due and payments', path: '/suppliers' },
   { key: 'product_settings', label: 'Product Settings', desc: 'Units, categories, generics, racks', path: '/product-settings' },
+  { key: 'online_orders', label: 'Online Orders', desc: 'Orders from the customer app (main branch)', path: '/online-orders' },
 ];
 
 export const ALL_PERMISSION_KEYS = PERMISSIONS.map((p) => p.key);
@@ -33,7 +35,7 @@ export const ALL_PERMISSION_KEYS = PERMISSIONS.map((p) => p.key);
 /** Ready-made sets the owner can pick with one click */
 export const PERMISSION_PRESETS: { id: string; label: string; keys: PermissionKey[] }[] = [
   { id: 'pos', label: 'POS only', keys: ['pos'] },
-  { id: 'sales', label: 'Sales counter', keys: ['pos', 'invoices', 'customers'] },
+  { id: 'sales', label: 'Sales counter', keys: ['pos', 'invoices', 'customers', 'online_orders'] },
   { id: 'store', label: 'Store keeper', keys: ['inventory', 'stock_in', 'purchases', 'suppliers'] },
   { id: 'all', label: 'Everything', keys: ALL_PERMISSION_KEYS },
 ];
