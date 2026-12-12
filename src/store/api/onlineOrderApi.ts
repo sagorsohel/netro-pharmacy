@@ -43,6 +43,8 @@ export interface OnlineOrder {
   paymentMethod: string;
   invoiceId?: string | null;
   invoiceNo?: string | null;
+  /** confirmed: its medicines were taken out of stock and kept aside */
+  stockHeld?: boolean;
   cancelReason?: string | null;
   timeline: OnlineOrderEvent[];
   createdAt: string;
@@ -61,6 +63,16 @@ export interface OnlineOrderSettings {
   deliveryCharge: number;
 }
 
+export interface OnlineOrderSummary {
+  pending: number;
+  active: number;
+  /** today (Dhaka) */
+  today?: { delivered: number; amount: number; deliveryCharges: number; cancelled: number };
+  /** cash the delivery person should bring back / customers will pay at the counter */
+  onTheWay?: { orders: number; cashToCollect: number };
+  readyForPickup?: { orders: number; cashToCollect: number };
+}
+
 export const onlineOrderApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getOnlineOrders: builder.query<
@@ -75,9 +87,9 @@ export const onlineOrderApi = baseApi.injectEndpoints({
       transformResponse: (res: { data: OnlineOrder }) => res.data,
       providesTags: ['OnlineOrders'],
     }),
-    getOnlineOrderSummary: builder.query<{ pending: number; active: number }, void>({
+    getOnlineOrderSummary: builder.query<OnlineOrderSummary, void>({
       query: () => '/online-orders/summary',
-      transformResponse: (res: { data: { pending: number; active: number } }) => res.data,
+      transformResponse: (res: { data: OnlineOrderSummary }) => res.data,
       providesTags: ['OnlineOrders'],
     }),
     updateOnlineOrderStatus: builder.mutation<{ message: string; data: OnlineOrder }, { id: string; status: OnlineOrderStatus; reason?: string }>({

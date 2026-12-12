@@ -28,6 +28,7 @@ import {
 } from '../../store/api/customerApi';
 import { useAppSelector } from '../../store/hooks';
 import { MembershipCard } from '../../components/customers/MembershipCard';
+import { RemindersCard } from '../../components/customers/RemindersCard';
 import { canAccess } from '../../lib/permissions';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 
@@ -410,6 +411,9 @@ export const CustomerDetailsPage: React.FC = () => {
 
       {/* App membership (customer app login) */}
       <MembershipCard customerId={c.id} name={c.name} phone={c.phone} canEdit={canAccess(user, 'customers')} />
+
+      {/* Medicine reminders: only the main branch sets them */}
+      {pharmacy?.isMainBranch && <RemindersCard customerId={c.id} name={c.name} canEdit={canAccess(user, 'customers')} />}
 
       {s.unrecordedDueInvoices > 0 && (
         <div className="p-3 rounded-2xl bg-amber-50 border border-amber-100 text-amber-800 text-[11px] flex gap-2">

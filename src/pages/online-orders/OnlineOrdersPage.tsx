@@ -26,6 +26,7 @@ import { useAppSelector } from '../../store/hooks';
 import {
   useGetOnlineOrdersQuery,
   useGetOnlineOrderQuery,
+  useGetOnlineOrderSummaryQuery,
   useUpdateOnlineOrderStatusMutation,
   useGetOnlineOrderSettingsQuery,
   useUpdateOnlineOrderSettingsMutation,
@@ -146,6 +147,8 @@ export const OnlineOrdersPage: React.FC = () => {
         </div>
       )}
 
+      <TodayStrip />
+
       {showSettings && canSettings && <SettingsCard />}
 
       {/* Tabs + search */}
@@ -218,6 +221,34 @@ export const OnlineOrdersPage: React.FC = () => {
           )}
         </div>
       </div>
+    </div>
+  );
+};
+
+/** today's numbers: delivered, money, cash still with the delivery person */
+const TodayStrip: React.FC = () => {
+  const { data: s } = useGetOnlineOrderSummaryQuery(undefined, { pollingInterval: 30000 });
+  if (!s?.today) return null;
+  const items = [
+    { label: 'Delivered today', value: String(s.today.delivered), sub: `${tk(s.today.amount)} in sales`, tone: 'text-emerald-700', icon: CheckCircle2 },
+    { label: 'Delivery charges today', value: tk(s.today.deliveryCharges), sub: 'included in the sales', tone: 'text-sky-700', icon: Bike },
+    { label: 'Cash on the way', value: tk(s.onTheWay?.cashToCollect || 0), sub: `${s.onTheWay?.orders || 0} order(s) out for delivery`, tone: 'text-amber-700', icon: Bike },
+    { label: 'Waiting for pickup', value: tk(s.readyForPickup?.cashToCollect || 0), sub: `${s.readyForPickup?.orders || 0} order(s) at the counter`, tone: 'text-violet-700', icon: Store },
+  ];
+  return (
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {items.map((it) => (
+        <div key={it.label} className="bg-white rounded-3xl border border-slate-100 p-3.5 flex items-center gap-3">
+          <span className="h-9 w-9 rounded-2xl bg-slate-50 flex items-center justify-center shrink-0">
+            <it.icon className={`h-4 w-4 ${it.tone}`} />
+          </span>
+          <div className="min-w-0">
+            <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400 truncate">{it.label}</div>
+            <div className={`text-base font-black font-mono ${it.tone}`}>{it.value}</div>
+            <div className="text-[10.5px] text-slate-500 truncate">{it.sub}</div>
+          </div>
+        </div>
+      ))}
     </div>
   );
 };
@@ -473,8 +504,19 @@ const OrderDetail: React.FC<{ id: string }> = ({ id }) => {
             )}
           </div>
         )}
+        {o.stockHeld && o.status !== 'completed' && o.status !== 'cancelled' && (
+          <p className="text-[10.5px] text-slate-500 flex items-center gap-1.5">
+            <Package className="h-3.5 w-3.5 text-violet-500" /> These medicines are kept aside (taken out of stock). Cancelling puts them back.
+          </p>
+        )}
+        {next.includes('confirmed') && (
+          <p className="text-[10.5px] text-slate-500">"Confirm order" keeps these medicines aside, so the counter can't sell them.</p>
+        )}
         {next.includes('completed') && (
-          <p className="text-[10.5px] text-slate-500">"Mark delivered" takes the medicines out of stock and makes a normal sale invoice for {tk(o.subtotal)}.</p>
+          <p className="text-[10.5px] text-slate-500">
+            "Mark delivered" adds a sale of {tk(o.total)} to the sales history
+            {Number(o.deliveryCharge) > 0 ? ` (medicines ${tk(o.subtotal)} + delivery ${tk(o.deliveryCharge)})` : ''}.
+          </p>
         )}
 
         {/* timeline */}

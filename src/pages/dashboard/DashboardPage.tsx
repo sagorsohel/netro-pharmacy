@@ -19,6 +19,8 @@ import {
   PlusCircle,
   Receipt,
   ShoppingCart,
+  Smartphone,
+  Store,
   TrendingUp,
   Trophy,
   Truck,
@@ -415,6 +417,48 @@ export const DashboardPage: React.FC = () => {
           </Card>
         ) : (
           <>
+            {/* Today: counter vs customer-app sales */}
+            {o.channels && (o.channels.app.invoices > 0 || pharmacy?.isMainBranch) && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <Link to="/invoices" className="group">
+                  <div className="h-full rounded-3xl border border-emerald-100 bg-white p-4 flex items-center gap-3 transition group-hover:shadow-[0_6px_24px_rgba(15,23,42,0.06)]">
+                    <span className="h-10 w-10 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                      <Store className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">Counter sales today</div>
+                      <div className="text-lg font-black text-slate-900">{tk(o.today.counterSales ?? o.today.sales)}</div>
+                      <div className="text-[11px] text-slate-500">{o.today.counterInvoices ?? o.today.invoices} invoices · all time {tk(o.channels.counter.sales)}</div>
+                    </div>
+                  </div>
+                </Link>
+                <Link to={pharmacy?.isMainBranch ? '/online-orders' : '/invoices'} className="group">
+                  <div className="h-full rounded-3xl border border-violet-100 bg-white p-4 flex items-center gap-3 transition group-hover:shadow-[0_6px_24px_rgba(15,23,42,0.06)]">
+                    <span className="h-10 w-10 rounded-2xl bg-violet-100 text-violet-700 flex items-center justify-center shrink-0">
+                      <Smartphone className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">App orders delivered today</div>
+                      <div className="text-lg font-black text-violet-700">{tk(o.today.appSales ?? 0)}</div>
+                      <div className="text-[11px] text-slate-500">{o.today.appInvoices ?? 0} orders · all time {tk(o.channels.app.sales)}</div>
+                    </div>
+                  </div>
+                </Link>
+                <div className="rounded-3xl border border-slate-100 bg-white p-4 flex items-center gap-3">
+                  <span className="h-10 w-10 rounded-2xl bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                    <Truck className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">Delivery charges earned</div>
+                    <div className="text-lg font-black text-slate-900">{tk(o.channels.app.deliveryIncome)}</div>
+                    <div className="text-[11px] text-slate-500">
+                      App share of sales {o.totals.sales > 0 ? ((o.channels.app.sales / o.totals.sales) * 100).toFixed(1) : '0'}%
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* KPI cards — soft pastel */}
             <div>
               <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400 mb-2 px-1">All-time totals</div>

@@ -43,8 +43,16 @@ export interface PharmacyInvoice {
   /** cash the patient handed over, and the change given back */
   cashReceived?: string | number | null;
   changeAmount?: string | number | null;
+  /** "pos" = counter sale, "app" = delivered order from the customer app */
+  source?: 'pos' | 'app' | string | null;
+  deliveryCharge?: string | number | null;
+  onlineOrderId?: string | null;
   createdAt: string;
 }
+
+/** delivered order from the customer app (older ones are known by their payment text) */
+export const isAppInvoice = (inv: Pick<PharmacyInvoice, 'source' | 'paymentMethod'>) =>
+  inv.source === 'app' || /^online order/i.test(String(inv.paymentMethod || ''));
 
 export interface CreateInvoicePayload {
   customerName: string;
@@ -85,7 +93,7 @@ export const invoiceApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getPharmacyInvoices: builder.query<
       InvoiceListResponse,
-      { page?: number; limit?: number; search?: string; status?: string; sellerId?: string } | void
+      { page?: number; limit?: number; search?: string; status?: string; sellerId?: string; source?: 'pos' | 'app' } | void
     >({
       query: (params) => ({
         url: '/pharmacy-invoices',

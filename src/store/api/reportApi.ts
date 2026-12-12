@@ -46,6 +46,11 @@ export interface ProfitLossReport {
     gross: number;
     discount: number;
     revenue: number;
+    /** customer-app sales / counter sales / delivery charges inside revenue */
+    appRevenue?: number;
+    appInvoices?: number;
+    counterRevenue?: number;
+    deliveryIncome?: number;
     cost: number;
     grossProfit: number;
     expenses: number;
@@ -99,7 +104,20 @@ export interface PharmacyOverview {
     paidToSuppliers: number;
     supplierDue: number;
   };
-  today: { sales: number; invoices: number; grossProfit: number };
+  today: {
+    sales: number;
+    invoices: number;
+    grossProfit: number;
+    counterSales?: number;
+    counterInvoices?: number;
+    appSales?: number;
+    appInvoices?: number;
+  };
+  /** counter (POS) vs customer-app sales, all time */
+  channels?: {
+    counter: { sales: number; invoices: number };
+    app: { sales: number; invoices: number; deliveryIncome: number };
+  };
   stock: {
     medicines: number;
     pieces: number;

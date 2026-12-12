@@ -154,6 +154,46 @@ export interface MembershipInfo {
   lastLoginAt: string | null;
 }
 
+/** medicine reminder ("ওষুধ খাওয়ার সময়") — set by the main branch, rings in the customer's app */
+export type ReminderMeal = 'before' | 'after' | 'with' | 'empty';
+export interface MedicineReminder {
+  id: string;
+  medicineId?: string | null;
+  medicineName: string;
+  generic?: string | null;
+  dose?: string | null;
+  times: string[];
+  meal?: ReminderMeal | null;
+  mealLabel?: string | null;
+  mealLabelBn?: string | null;
+  note?: string | null;
+  startDate: string;
+  endDate?: string | null;
+  days?: number | null;
+  isActive: boolean;
+  state: 'running' | 'upcoming' | 'finished' | 'paused';
+  createdByName?: string | null;
+  updatedAt?: string;
+}
+export interface RemindersInfo {
+  hasApp: boolean;
+  phoneSynced: boolean;
+  reminders: MedicineReminder[];
+}
+export interface ReminderInput {
+  medicineId?: string | null;
+  medicineName?: string;
+  generic?: string | null;
+  dose?: string | null;
+  times?: string[];
+  meal?: ReminderMeal | null;
+  note?: string | null;
+  startDate?: string;
+  endDate?: string | null;
+  days?: number | null;
+  isActive?: boolean;
+}
+
 export const customerApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getPharmacyCustomers: builder.query<
@@ -198,6 +238,23 @@ export const customerApi = baseApi.injectEndpoints({
     }),
 
     // ---- app membership (customer can log in to the Netro Pharmacy app)
+    getCustomerReminders: builder.query<RemindersInfo, string>({
+      query: (id) => `/pharmacy-customers/${id}/reminders`,
+      transformResponse: (res: { data: RemindersInfo }) => res.data,
+      providesTags: (_r, _e, id) => [{ type: 'Reminders', id }],
+    }),
+    addCustomerReminder: builder.mutation<{ message: string; data: MedicineReminder }, { customerId: string; body: ReminderInput }>({
+      query: ({ customerId, body }) => ({ url: `/pharmacy-customers/${customerId}/reminders`, method: 'POST', body }),
+      invalidatesTags: (_r, _e, a) => [{ type: 'Reminders', id: a.customerId }],
+    }),
+    updateCustomerReminder: builder.mutation<{ message: string; data: MedicineReminder }, { customerId: string; reminderId: string; body: ReminderInput }>({
+      query: ({ customerId, reminderId, body }) => ({ url: `/pharmacy-customers/${customerId}/reminders/${reminderId}`, method: 'PUT', body }),
+      invalidatesTags: (_r, _e, a) => [{ type: 'Reminders', id: a.customerId }],
+    }),
+    deleteCustomerReminder: builder.mutation<{ message: string }, { customerId: string; reminderId: string }>({
+      query: ({ customerId, reminderId }) => ({ url: `/pharmacy-customers/${customerId}/reminders/${reminderId}`, method: 'DELETE' }),
+      invalidatesTags: (_r, _e, a) => [{ type: 'Reminders', id: a.customerId }],
+    }),
     getMembership: builder.query<{ data: MembershipInfo }, string>({
       query: (id) => `/pharmacy-customers/${id}/membership`,
       providesTags: ['Membership'],
@@ -237,6 +294,10 @@ export const {
   useGetCustomerHistoryQuery,
   useSettleCustomerDueMutation,
   useGetMembershipQuery,
+  useGetCustomerRemindersQuery,
+  useAddCustomerReminderMutation,
+  useUpdateCustomerReminderMutation,
+  useDeleteCustomerReminderMutation,
   useGiveMembershipMutation,
   useRemoveMembershipMutation,
   useResetMemberPasswordMutation,

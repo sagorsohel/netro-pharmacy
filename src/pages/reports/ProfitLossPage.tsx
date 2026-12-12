@@ -323,6 +323,12 @@ export const ProfitLossPage: React.FC = () => {
               </div>
               <div className="mt-3 pt-3 border-t border-black/5 text-[11px] text-slate-600 font-mono space-y-0.5">
                 <div className="flex justify-between"><span className="font-sans">Sales</span><span>{tk(s.revenue)}</span></div>
+                {n(s.appRevenue) > 0 && (
+                  <div className="flex justify-between text-slate-400 pl-2">
+                    <span className="font-sans">counter {tk(s.counterRevenue)} · app {tk(s.appRevenue)}</span>
+                    <span>{n(s.deliveryIncome) > 0 ? `incl. delivery ${tk(s.deliveryIncome)}` : ''}</span>
+                  </div>
+                )}
                 <div className="flex justify-between"><span className="font-sans">− Medicine cost</span><span>{tk(s.cost)}</span></div>
                 <div className="flex justify-between"><span className="font-sans">− Expenses</span><span>{tk(s.expenses)}</span></div>
                 <div className="flex justify-between font-bold text-dark border-t border-black/5 pt-0.5"><span className="font-sans">= Net</span><span>{signedTk(s.profit)}</span></div>
@@ -337,6 +343,11 @@ export const ProfitLossPage: React.FC = () => {
                 <div className="text-[11px] text-slate-500 mt-0.5">
                   {s.invoices} invoices · {s.piecesSold.toLocaleString()} items sold
                 </div>
+                {n(s.appRevenue) > 0 && (
+                  <div className="text-[11px] text-violet-700 font-semibold mt-0.5">
+                    App orders {tk(s.appRevenue)} ({s.appInvoices})
+                  </div>
+                )}
               </div>
               <div className="bg-white rounded-3xl border border-slate-100 p-4">
                 <div className="text-[10.5px] font-bold uppercase tracking-wide text-slate-500 flex items-center gap-1.5">

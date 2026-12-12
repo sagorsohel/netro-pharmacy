@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useGetPharmacyInvoicesQuery } from '../../store/api/invoiceApi';
+import { useGetPharmacyInvoicesQuery, isAppInvoice } from '../../store/api/invoiceApi';
 import {
   Receipt,
   Search,
@@ -8,6 +8,8 @@ import {
   Phone,
   Eye,
   UserRound,
+  Smartphone,
+  Store,
 } from 'lucide-react';
 import { Pagination } from '../../components/common/Pagination';
 import { useGetSellersQuery, roleLabel } from '../../store/api/sellerApi';
@@ -17,6 +19,8 @@ export const InvoicesPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [sellerFilter, setSellerFilter] = useState('all');
+  // where the sale came from: counter (POS) or the customer app
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'pos' | 'app'>('all');
   const { data: sellersRes } = useGetSellersQuery();
   const sellers = sellersRes?.data || [];
   const [page, setPage] = useState(1);
@@ -26,6 +30,7 @@ export const InvoicesPage: React.FC = () => {
     search: search.trim() || undefined,
     status: statusFilter !== 'all' ? statusFilter : undefined,
     sellerId: sellerFilter !== 'all' ? sellerFilter : undefined,
+    source: sourceFilter !== 'all' ? sourceFilter : undefined,
     page,
     limit,
   });
@@ -78,6 +83,29 @@ export const InvoicesPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="flex p-0.5 rounded-xl bg-slate-100" role="tablist" aria-label="Where the sale came from">
+            {([
+              { k: 'all', label: 'All sales', icon: null },
+              { k: 'pos', label: 'Counter', icon: Store },
+              { k: 'app', label: 'App orders', icon: Smartphone },
+            ] as const).map((t) => (
+              <button
+                key={t.k}
+                role="tab"
+                aria-selected={sourceFilter === t.k}
+                onClick={() => {
+                  setSourceFilter(t.k);
+                  setPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                  sourceFilter === t.k ? 'bg-white text-dark shadow-2xs' : 'text-slate-500 hover:text-dark'
+                }`}
+              >
+                {t.icon && <t.icon className={`h-3.5 w-3.5 ${t.k === 'app' ? 'text-violet-600' : 'text-emerald-600'}`} />}
+                {t.label}
+              </button>
+            ))}
+          </div>
           <Select
             value={sellerFilter}
             onValueChange={(v) => {
@@ -150,6 +178,14 @@ export const InvoicesPage: React.FC = () => {
                     {/* Invoice # */}
                     <td className="py-3 px-4 font-mono font-bold text-emerald-700 whitespace-nowrap">
                       {inv.invoiceNo}
+                      {isAppInvoice(inv) && (
+                        <span
+                          title="Delivered order from the customer app"
+                          className="ml-1.5 inline-flex items-center gap-0.5 align-middle px-1.5 py-0.5 rounded-md bg-violet-50 text-violet-700 border border-violet-100 font-sans text-[9px] font-black uppercase"
+                        >
+                          <Smartphone className="h-2.5 w-2.5" /> App
+                        </span>
+                      )}
                       <div className="text-[10px] text-slate-400 font-normal">
                         {new Date(inv.createdAt).toLocaleDateString('en-GB', {
                           day: 'numeric',
@@ -206,6 +242,9 @@ export const InvoicesPage: React.FC = () => {
                     {/* Grand Total */}
                     <td className="py-3 px-4 text-right font-mono font-black text-dark text-xs">
                       ৳{Number(inv.grandTotal).toFixed(2)}
+                      {Number(inv.deliveryCharge || 0) > 0 && (
+                        <div className="text-[10px] font-semibold text-violet-600">incl. delivery ৳{Number(inv.deliveryCharge).toFixed(2)}</div>
+                      )}
                       {Number(inv.dueAmount || 0) > 0 && (
                         <div className="text-[10px] font-bold text-rose-600">due ৳{Number(inv.dueAmount).toFixed(2)}</div>
                       )}

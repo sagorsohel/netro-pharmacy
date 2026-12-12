@@ -257,6 +257,12 @@ export const InvoiceDetailsPage: React.FC = () => {
               {discountNum > 0 && invoice?.discountNote && (
                 <div className="text-[11px] text-amber-700 italic">Discount note: {invoice.discountNote}</div>
               )}
+              {Number(invoice?.deliveryCharge || 0) > 0 && (
+                <div className="flex justify-between text-violet-700 font-semibold">
+                  <span>Delivery charge (app order):</span>
+                  <span className="font-mono">+৳{Number(invoice?.deliveryCharge).toFixed(2)}</span>
+                </div>
+              )}
               <div className="flex justify-between pt-1.5 border-t border-slate-300 font-black text-sm">
                 <span>Grand Total:</span>
                 <span className="font-mono text-base text-[#008A3D]">৳{grandTotalNum.toFixed(2)}</span>
