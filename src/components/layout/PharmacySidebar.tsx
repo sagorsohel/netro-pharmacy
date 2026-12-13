@@ -17,6 +17,7 @@ import {
   History,
   TrendingUp,
   Wallet,
+  HandCoins,
   Contact,
   Smartphone,
 } from 'lucide-react';
@@ -44,6 +45,7 @@ export const PharmacySidebar: React.FC = () => {
     suppliers: 'suppliers',
     'product-settings': 'product_settings',
     'online-orders': 'online_orders',
+    'staff-sales': 'staff_sales',
   };
 
   // new orders from the customer app (main branch only)
@@ -59,6 +61,7 @@ export const PharmacySidebar: React.FC = () => {
     { id: 'stock-in', path: '/inventory/stock-in', label: 'Add Medicine', icon: PlusCircle },
     { id: 'purchases', path: '/purchases', label: 'Purchase History', icon: History },
     { id: 'invoices', path: '/invoices', label: 'Sales & Invoices', icon: Receipt },
+    { id: 'staff-sales', path: '/staff-sales', label: 'Staff Sales History', icon: HandCoins },
     { id: 'customers', path: '/customers', label: 'Customers', icon: Contact },
     { id: 'profit-loss', path: '/profit-loss', label: 'Profit & Loss', icon: TrendingUp },
     { id: 'expenses', path: '/expenses', label: 'Expenses', icon: Wallet },
@@ -80,7 +83,8 @@ export const PharmacySidebar: React.FC = () => {
   const isItemActive = (path: string) => {
     if (path === '/dashboard') return location.pathname === '/dashboard';
     if (path === '/inventory') return location.pathname === '/inventory' || (/^\/inventory\/(?!stock-in)/.test(location.pathname));
-    return location.pathname.startsWith(path);
+    // exact page or its sub-pages (so /staff does not light up on /staff-sales)
+    return location.pathname === path || location.pathname.startsWith(`${path}/`);
   };
 
   return (

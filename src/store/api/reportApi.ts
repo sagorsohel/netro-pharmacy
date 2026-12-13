@@ -151,6 +151,62 @@ export interface PharmacyOverview {
   }[];
 }
 
+/** one staff member, one day (Dhaka) */
+export type HandoverStatus = 'pending' | 'partial' | 'received' | 'nothing';
+export interface StaffSalesRow {
+  date: string;
+  sellerId: string;
+  sellerName: string;
+  sellerRole: string | null;
+  invoices: number;
+  appOrders: number;
+  sales: number;
+  discount: number;
+  paid: number;
+  due: number;
+  cashSales: number;
+  dueCollected: number;
+  methods: { method: string; amount: number }[];
+  /** cash sales + cash due collected = what the staff should give the owner */
+  cashToHandOver: number;
+  received: number | null;
+  short: number;
+  extra: number;
+  status: HandoverStatus;
+  handover: { note: string | null; receivedByName: string | null; receivedAt: string | null; updatedAt: string | null } | null;
+}
+export interface StaffSalesReport {
+  from: string;
+  to: string;
+  today: string;
+  canUpdate: boolean;
+  seesAll: boolean;
+  rows: StaffSalesRow[];
+  staffTotals: {
+    sellerId: string;
+    sellerName: string;
+    sellerRole: string | null;
+    days: number;
+    invoices: number;
+    sales: number;
+    cashToHandOver: number;
+    received: number;
+    short: number;
+    pendingDays: number;
+  }[];
+  totals: { invoices: number; sales: number; paid: number; due: number; dueCollected: number; cashToHandOver: number; received: number; short: number; pendingDays: number };
+  staff: { id: string; name: string; role: string; isActive: boolean }[];
+}
+export interface HandoverInput {
+  sellerId: string;
+  date: string;
+  amount?: number;
+  expectedAmount?: number;
+  note?: string;
+  /** false = mark as not given yet */
+  received?: boolean;
+}
+
 export const reportApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getOverview: builder.query<{ success: boolean; data: PharmacyOverview }, void>({
@@ -164,8 +220,21 @@ export const reportApi = baseApi.injectEndpoints({
       }),
       providesTags: ['Invoices', 'Medicines', 'Expenses'],
     }),
+    // staff daily sales + cash given to the owner
+    getStaffSales: builder.query<StaffSalesReport, { from?: string; to?: string; sellerId?: string; status?: string }>({
+      query: (params) => ({
+        url: '/pharmacy-reports/staff-sales',
+        params: Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== '' && v !== 'all')),
+      }),
+      transformResponse: (res: { data: StaffSalesReport }) => res.data,
+      providesTags: ['StaffSales', 'Invoices', 'Customers'],
+    }),
+    saveStaffHandover: builder.mutation<{ message: string }, HandoverInput>({
+      query: (body) => ({ url: '/pharmacy-reports/staff-sales/handover', method: 'PUT', body }),
+      invalidatesTags: ['StaffSales'],
+    }),
   }),
   overrideExisting: false,
 });
 
-export const { useGetProfitLossQuery, useGetOverviewQuery } = reportApi;
+export const { useGetProfitLossQuery, useGetOverviewQuery, useGetStaffSalesQuery, useSaveStaffHandoverMutation } = reportApi;
