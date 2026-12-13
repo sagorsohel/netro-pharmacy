@@ -23,9 +23,9 @@ export const LoginPage: React.FC = () => {
   const isAuthenticated = useAppSelector((state) => state.auth.isAuthenticated);
   const [loginMutation, { isLoading }] = usePharmacyLoginMutation();
 
-  const [pharmacyId, setPharmacyId] = useState('1001');
-  const [phone, setPhone] = useState('017777777777');
-  const [password, setPassword] = useState('Password123');
+  const [pharmacyId, setPharmacyId] = useState('');
+  const [phone, setPhone] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
 
@@ -75,13 +75,6 @@ export const LoginPage: React.FC = () => {
         'Invalid Pharmacy ID, phone number or password. Please verify credentials.';
       setError(msg);
     }
-  };
-
-  const handleQuickFill = (code: string, userPhone: string, userPass: string) => {
-    setPharmacyId(code);
-    setPhone(userPhone);
-    setPassword(userPass);
-    setError('');
   };
 
   return (
@@ -250,22 +243,6 @@ export const LoginPage: React.FC = () => {
                 )}
               </button>
             </form>
-
-            {/* Quick Demo Shortcuts */}
-            <div className="pt-2 border-t border-slate-100 space-y-2">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                Quick Demo Credentials:
-              </span>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleQuickFill('1001', '017777777777', 'Password123')}
-                  className="px-2.5 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[11px] font-bold text-emerald-800 transition-colors cursor-pointer"
-                >
-                  Branch #1001 Owner
-                </button>
-              </div>
-            </div>
           </div>
         </div>
       </div>
