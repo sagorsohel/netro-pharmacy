@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   Bike,
@@ -19,6 +19,7 @@ import {
   ShoppingBag,
   Smartphone,
   Store,
+  UserCheck,
   X,
   XCircle,
 } from 'lucide-react';
@@ -30,6 +31,7 @@ import {
   useUpdateOnlineOrderStatusMutation,
   useGetOnlineOrderSettingsQuery,
   useUpdateOnlineOrderSettingsMutation,
+  useGetConfirmHistoryQuery,
   type OnlineOrder,
   type OnlineOrderStatus,
 } from '../../store/api/onlineOrderApi';
@@ -104,6 +106,17 @@ export const OnlineOrdersPage: React.FC = () => {
     if (selectedId && orders.length && !orders.some((o) => o.id === selectedId)) setSelectedId(orders[0].id);
   }, [orders, selectedId]);
   const [showSettings, setShowSettings] = useState(false);
+  // opened from the new-order alert: /online-orders?order=<id>
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get('order');
+  useEffect(() => {
+    if (!wanted) return;
+    setTab('all');
+    setSearch('');
+    setSelectedId(wanted);
+    params.delete('order');
+    setParams(params, { replace: true });
+  }, [wanted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="max-w-7xl mx-auto space-y-4 pb-16 text-dark">
@@ -150,6 +163,7 @@ export const OnlineOrdersPage: React.FC = () => {
       <TodayStrip />
 
       {showSettings && canSettings && <SettingsCard />}
+      {showSettings && canSettings && <ConfirmedByCard />}
 
       {/* Tabs + search */}
       <div className="bg-white rounded-3xl border border-slate-100 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -385,6 +399,31 @@ const OrderDetail: React.FC<{ id: string }> = ({ id }) => {
             {o.fulfillment === 'pickup' ? 'Customer will pick up at the counter' : 'Home delivery'}
           </div>
           {o.deliveryAddress && <div className="text-slate-600">{o.deliveryAddress}</div>}
+          {o.fulfillment !== 'pickup' && (o.distanceKm || o.deliveryLat) && (
+            <div className="flex items-center gap-2 flex-wrap">
+              {o.distanceKm && (
+                <span className="px-2 py-0.5 rounded-lg bg-sky-50 text-sky-700 font-bold">
+                  {Number(o.distanceKm).toFixed(1)} km · delivery {tk(o.deliveryCharge)}
+                </span>
+              )}
+              {o.deliveryLat && o.deliveryLng && (
+                <a
+                  href={`https://www.google.com/maps/search/?api=1&query=${o.deliveryLat},${o.deliveryLng}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-sky-700 font-bold hover:underline"
+                >
+                  Open in map <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+            </div>
+          )}
+          {o.confirmedByName && (
+            <div className="flex items-center gap-1.5 text-emerald-700 font-semibold">
+              <UserCheck className="h-3.5 w-3.5" /> Confirmed by {o.confirmedByName}
+              {o.confirmedAt ? <span className="text-slate-400 font-normal">· {when(o.confirmedAt)}</span> : null}
+            </div>
+          )}
           {o.note && (
             <div className="text-slate-600">
               <b>Note:</b> {o.note}
@@ -585,7 +624,7 @@ const OrderDetail: React.FC<{ id: string }> = ({ id }) => {
 const SettingsCard: React.FC = () => {
   const { data: s, isLoading } = useGetOnlineOrderSettingsQuery();
   const [save, { isLoading: saving }] = useUpdateOnlineOrderSettingsMutation();
-  const [form, setForm] = useState({ onlineOrdersEnabled: true, deliveryEnabled: true, pickupEnabled: true, deliveryCharge: '0' });
+  const [form, setForm] = useState({ onlineOrdersEnabled: true, deliveryEnabled: true, pickupEnabled: true });
   const [msg, setMsg] = useState<string | null>(null);
   useEffect(() => {
     if (s)
@@ -593,7 +632,6 @@ const SettingsCard: React.FC = () => {
         onlineOrdersEnabled: s.onlineOrdersEnabled,
         deliveryEnabled: s.deliveryEnabled,
         pickupEnabled: s.pickupEnabled,
-        deliveryCharge: String(s.deliveryCharge),
       });
   }, [s]);
   const toggle = (k: 'onlineOrdersEnabled' | 'deliveryEnabled' | 'pickupEnabled', label: string, hint: string) => (
@@ -615,16 +653,20 @@ const SettingsCard: React.FC = () => {
         {toggle('onlineOrdersEnabled', 'Take online orders', 'Off = the app shows "closed"')}
         {toggle('deliveryEnabled', 'Home delivery', 'Customer gives an address')}
         {toggle('pickupEnabled', 'Pickup at counter', 'Customer collects it')}
-        <label className="p-3 rounded-2xl border border-slate-100 bg-slate-50/60">
-          <span className="block text-xs font-bold">Delivery charge (৳)</span>
-          <input
-            type="number"
-            min={0}
-            value={form.deliveryCharge}
-            onChange={(e) => setForm((f) => ({ ...f, deliveryCharge: e.target.value }))}
-            className="mt-1 w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-sm font-mono focus:outline-none focus:ring-1 focus:ring-emerald-500"
-          />
-        </label>
+        <div className="p-3 rounded-2xl border border-slate-100 bg-slate-50/60">
+          <span className="block text-xs font-bold">Delivery charge</span>
+          <span className="block mt-1 text-sm font-mono text-dark">
+            {s?.deliveryPricing?.mode === 'per_km'
+              ? `${tk(s.deliveryPricing.baseCharge)} + ${tk(s.deliveryPricing.perKmRate)}/km`
+              : tk(s?.deliveryCharge || 0)}
+          </span>
+          <span className="block text-[10.5px] text-slate-500">
+            {s?.deliveryPricing?.mode === 'per_km'
+              ? `after ${s.deliveryPricing.baseKm} km${s.deliveryPricing.maxKm ? ` · up to ${s.deliveryPricing.maxKm} km` : ''} · `
+              : ''}
+            set by the hospital admin
+          </span>
+        </div>
       </div>
       <div className="flex items-center justify-end gap-3">
         {msg && <span className="text-xs text-emerald-700 font-semibold">{msg}</span>}
@@ -634,7 +676,7 @@ const SettingsCard: React.FC = () => {
           onClick={async () => {
             setMsg(null);
             try {
-              const r = await save({ ...form, deliveryCharge: Number(form.deliveryCharge) || 0 }).unwrap();
+              const r = await save(form).unwrap();
               setMsg(r.message);
             } catch (e: any) {
               setMsg(e?.data?.message || 'Could not save.');
@@ -645,6 +687,52 @@ const SettingsCard: React.FC = () => {
           {saving ? 'Saving…' : 'Save settings'}
         </button>
       </div>
+    </div>
+  );
+};
+
+/** owner / manager: who confirmed app orders in the last 7 days */
+const ConfirmedByCard: React.FC = () => {
+  const from = new Date(Date.now() + 6 * 3600 * 1000 - 6 * 86400000).toISOString().slice(0, 10);
+  const { data, isLoading } = useGetConfirmHistoryQuery({ from });
+  if (isLoading) return null;
+  const staff = data?.byStaff || [];
+  const recent = (data?.data || []).slice(0, 8);
+  return (
+    <div className="bg-white rounded-3xl border border-emerald-100 p-4 space-y-3">
+      <div className="text-sm font-black flex items-center gap-2">
+        <UserCheck className="h-4 w-4 text-emerald-600" /> Who confirmed orders · last 7 days
+      </div>
+      {staff.length === 0 ? (
+        <div className="text-xs text-slate-500">No orders confirmed in the last 7 days.</div>
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-2">
+            {staff.map((p) => (
+              <div key={p.actorId || p.actorName || 'x'} className="px-3 py-2 rounded-2xl bg-emerald-50 border border-emerald-100">
+                <div className="text-xs font-black">{p.actorName || 'Unknown'}</div>
+                <div className="text-[10.5px] text-slate-500">
+                  {p.count} order{p.count === 1 ? '' : 's'}
+                  {p.avgMinutes !== null ? ` · avg ${p.avgMinutes} min after ordering` : ''}
+                </div>
+              </div>
+            ))}
+          </div>
+          <ol className="divide-y divide-slate-100 text-xs">
+            {recent.map((r) => (
+              <li key={r.id} className="py-1.5 flex justify-between gap-3">
+                <span>
+                  <b className="font-mono">#{r.orderNo}</b> {r.customerName ? `· ${r.customerName}` : ''} — <b>{r.actorName}</b>
+                </span>
+                <span className="text-slate-400 whitespace-nowrap">
+                  {when(r.createdAt)}
+                  {r.minutesSinceOrder !== null ? ` · ${r.minutesSinceOrder} min` : ''}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
     </div>
   );
 };

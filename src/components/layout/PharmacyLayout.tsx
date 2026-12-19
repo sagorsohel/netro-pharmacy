@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { PharmacySidebar } from './PharmacySidebar';
 import { PharmacyHeader } from './PharmacyHeader';
+import { NewOrderAlert } from './NewOrderAlert';
 import { useAppDispatch } from '../../store/hooks';
 import { updateProfile } from '../../store/slices/authSlice';
 import { useGetPharmacyMeQuery } from '../../store/api/authApi';
@@ -54,6 +55,9 @@ export const PharmacyLayout: React.FC = () => {
           <Outlet />
         </main>
       </div>
+
+      {/* rings + Confirm button when a customer orders from the app (main branch only) */}
+      <NewOrderAlert />
     </div>
   );
 };

@@ -20,7 +20,8 @@ export interface OnlineOrderEvent {
   status: OnlineOrderStatus;
   at: string;
   by?: string;
-  byType?: 'customer' | 'pharmacy';
+  byId?: string | null;
+  byType?: 'customer' | 'pharmacy' | 'admin';
   note?: string;
 }
 
@@ -45,6 +46,14 @@ export interface OnlineOrder {
   invoiceNo?: string | null;
   /** confirmed: its medicines were taken out of stock and kept aside */
   stockHeld?: boolean;
+  /** delivery location on the map + road distance from the pharmacy */
+  deliveryLat?: string | null;
+  deliveryLng?: string | null;
+  distanceKm?: string | null;
+  /** first staff member who confirmed it */
+  confirmedById?: string | null;
+  confirmedByName?: string | null;
+  confirmedAt?: string | null;
   cancelReason?: string | null;
   timeline: OnlineOrderEvent[];
   createdAt: string;
@@ -61,6 +70,35 @@ export interface OnlineOrderSettings {
   deliveryEnabled: boolean;
   pickupEnabled: boolean;
   deliveryCharge: number;
+  /** set by the hospital admin (read-only here) */
+  deliveryPricing?: {
+    mode: 'flat' | 'per_km';
+    flatCharge: number;
+    baseCharge: number;
+    baseKm: number;
+    perKmRate: number;
+    minCharge: number;
+    maxKm: number | null;
+    latitude: number | null;
+    longitude: number | null;
+  };
+}
+
+export interface ConfirmHistoryResponse {
+  data: {
+    id: string;
+    orderId: string;
+    orderNo: string | null;
+    actorId: string | null;
+    actorName: string | null;
+    actorType: string;
+    minutesSinceOrder: number | null;
+    createdAt: string;
+    customerName: string | null;
+    total: string | null;
+  }[];
+  byStaff: { actorId: string | null; actorName: string | null; count: number; avgMinutes: number | null }[];
+  pagination: { total: number; page: number; limit: number; totalPages: number };
 }
 
 export interface OnlineOrderSummary {
@@ -96,6 +134,10 @@ export const onlineOrderApi = baseApi.injectEndpoints({
       query: ({ id, ...body }) => ({ url: `/online-orders/${id}/status`, method: 'PATCH', body }),
       invalidatesTags: ['OnlineOrders', 'Medicines', 'Invoices', 'Stats', 'Customers'],
     }),
+    getConfirmHistory: builder.query<ConfirmHistoryResponse, { from?: string; to?: string; staffId?: string; page?: number }>({
+      query: (params) => ({ url: '/online-orders/confirm-history', params }),
+      providesTags: ['OnlineOrders'],
+    }),
     getOnlineOrderSettings: builder.query<OnlineOrderSettings, void>({
       query: () => '/online-orders/settings',
       transformResponse: (res: { data: OnlineOrderSettings }) => res.data,
@@ -116,4 +158,5 @@ export const {
   useUpdateOnlineOrderStatusMutation,
   useGetOnlineOrderSettingsQuery,
   useUpdateOnlineOrderSettingsMutation,
+  useGetConfirmHistoryQuery,
 } = onlineOrderApi;
