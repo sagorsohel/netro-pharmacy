@@ -1,17 +1,24 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bell, BellOff, CheckCircle2, Loader2, ShoppingBag, X } from 'lucide-react';
+import { Bell, BellOff, CheckCircle2, FileImage, Loader2, ShoppingBag, X } from 'lucide-react';
 import { useAppSelector } from '../../store/hooks';
 import { userPermissions } from '../../lib/permissions';
 import { useGetOnlineOrdersQuery, useUpdateOnlineOrderStatusMutation, type OnlineOrder } from '../../store/api/onlineOrderApi';
 
 /**
  * "New order" alert for the main branch panel: checks for new app orders every 15 s,
- * rings (public/sounds/new_order.wav), shows a browser notification, and lets staff confirm right here.
+ * rings (public/sounds/new_order.wav), shows a browser notification, and lets staff confirm old catalog orders right here.
+ * Prescription orders have no price yet, so they only get "Review & price" (opens the order).
  * Browsers only play sound after the user has clicked the page once, so a "Turn on sound" button is shown until then.
  */
 const SOUND_URL = '/sounds/new_order.wav';
 const tk = (n: number | string) => `৳${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+/** prescription orders have no price yet: say what came in instead */
+const isRequest = (o: OnlineOrder) => o.orderType === 'request';
+const summary = (o: OnlineOrder) =>
+  isRequest(o)
+    ? [o.prescriptionCount ? `${o.prescriptionCount} ছবি` : null, o.requestedCount ? `${o.requestedCount} ওষুধ` : null, 'দাম বসাতে হবে'].filter(Boolean).join(' · ')
+    : `${o.items?.length || 0} item(s) · ${tk(o.total)}`;
 
 export const NewOrderAlert: React.FC = () => {
   const navigate = useNavigate();
@@ -75,8 +82,8 @@ export const NewOrderAlert: React.FC = () => {
     ring();
     if ('Notification' in window && Notification.permission === 'granted') {
       const o = fresh[0];
-      const n = new Notification('নতুন অর্ডার এসেছে 🛒', {
-        body: `${o.customerName} · ${o.items?.length || 0} item(s) · ${tk(o.total)}${fresh.length > 1 ? ` (+${fresh.length - 1} more)` : ''}`,
+      const n = new Notification(isRequest(o) ? 'প্রেসক্রিপশন অর্ডার 📄' : 'নতুন অর্ডার এসেছে 🛒', {
+        body: `${o.customerName} · ${summary(o)}${fresh.length > 1 ? ` (+${fresh.length - 1} more)` : ''}`,
         tag: `order-${o.id}`,
       });
       n.onclick = () => {
@@ -125,14 +132,14 @@ export const NewOrderAlert: React.FC = () => {
           <div key={o.id} className="w-full bg-white rounded-2xl shadow-2xl border border-rose-100 p-3.5 animate-in slide-in-from-right-4 fade-in duration-300">
             <div className="flex items-start gap-2.5">
               <div className="h-9 w-9 rounded-xl bg-rose-500 text-white flex items-center justify-center shrink-0">
-                <ShoppingBag className="h-4.5 w-4.5" />
+                {isRequest(o) ? <FileImage className="h-4.5 w-4.5" /> : <ShoppingBag className="h-4.5 w-4.5" />}
               </div>
               <div className="flex-1 min-w-0">
                 <div className="text-xs font-black text-dark flex items-center gap-1">
-                  <Bell className="h-3.5 w-3.5 text-rose-500" /> New order #{o.orderNo}
+                  <Bell className="h-3.5 w-3.5 text-rose-500" /> {isRequest(o) ? 'Prescription order' : 'New order'} #{o.orderNo}
                 </div>
                 <div className="text-[11px] text-slate-600 truncate">
-                  {o.customerName} · {o.items?.length || 0} item(s) · {tk(o.total)}
+                  {o.customerName} · {summary(o)}
                   {o.fulfillment === 'pickup' ? ' · pickup' : o.distanceKm ? ` · ${Number(o.distanceKm).toFixed(1)} km` : ''}
                 </div>
               </div>
@@ -147,6 +154,7 @@ export const NewOrderAlert: React.FC = () => {
               </div>
             ) : (
               <div className="mt-2.5 flex gap-2">
+                {!isRequest(o) && (
                 <button
                   type="button"
                   disabled={busy === o.id}
@@ -155,12 +163,13 @@ export const NewOrderAlert: React.FC = () => {
                 >
                   {busy === o.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} Confirm
                 </button>
+                )}
                 <button
                   type="button"
                   onClick={() => navigate(`/online-orders?order=${o.id}`)}
                   className="flex-1 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-dark text-xs font-bold cursor-pointer"
                 >
-                  View
+                  {isRequest(o) ? 'Review & price' : 'View'}
                 </button>
               </div>
             )}

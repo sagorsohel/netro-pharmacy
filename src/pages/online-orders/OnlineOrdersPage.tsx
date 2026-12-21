@@ -19,7 +19,10 @@ import {
   ShoppingBag,
   Smartphone,
   Store,
+  Tag,
   UserCheck,
+  Eye,
+  PhoneCall,
   X,
   XCircle,
 } from 'lucide-react';
@@ -35,6 +38,7 @@ import {
   type OnlineOrder,
   type OnlineOrderStatus,
 } from '../../store/api/onlineOrderApi';
+import { BillView, RequestReview, RequestSource, timeLeft } from './RequestReview';
 
 const tk = (n: number | string) => `৳${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const timeAgo = (d: string) => {
@@ -49,6 +53,7 @@ const when = (d: string) => new Date(d).toLocaleString('en-GB', { day: '2-digit'
 
 export const STATUS: Record<OnlineOrderStatus, { label: string; chip: string; dot: string; icon: React.ElementType }> = {
   pending: { label: 'New order', chip: 'bg-rose-50 text-rose-700 border-rose-200', dot: 'bg-rose-500', icon: Clock },
+  priced: { label: 'Price sent', chip: 'bg-amber-50 text-amber-800 border-amber-200', dot: 'bg-amber-500', icon: Tag },
   confirmed: { label: 'Confirmed', chip: 'bg-sky-50 text-sky-700 border-sky-200', dot: 'bg-sky-500', icon: ClipboardCheck },
   packed: { label: 'Packed', chip: 'bg-violet-50 text-violet-700 border-violet-200', dot: 'bg-violet-500', icon: Package },
   out_for_delivery: { label: 'Out for delivery', chip: 'bg-amber-50 text-amber-800 border-amber-200', dot: 'bg-amber-500', icon: Bike },
@@ -66,9 +71,10 @@ const ACTION_LABEL: Partial<Record<OnlineOrderStatus, string>> = {
 };
 
 const TABS: { id: string; label: string }[] = [
-  { id: 'pending', label: 'New' },
+  { id: 'pending', label: 'রিভিউ বাকি' },
+  { id: 'priced', label: 'দাম পাঠানো' },
   { id: 'active', label: 'All open' },
-  { id: 'confirmed', label: 'Confirmed' },
+  { id: 'confirmed', label: 'কনফার্ম' },
   { id: 'packed', label: 'Packed' },
   { id: 'out_for_delivery', label: 'On the way' },
   { id: 'ready_for_pickup', label: 'Pickup' },
@@ -269,6 +275,9 @@ const TodayStrip: React.FC = () => {
 
 const OrderCard: React.FC<{ order: OnlineOrder; active: boolean; onClick: () => void }> = ({ order: o, active, onClick }) => {
   const items = Array.isArray(o.items) ? o.items : [];
+  const isRequest = o.orderType === 'request';
+  const open = o.status === 'pending' || o.status === 'priced';
+  const left = isRequest && open ? timeLeft(o.expiresAt) : null;
   return (
     <button
       type="button"
@@ -286,21 +295,50 @@ const OrderCard: React.FC<{ order: OnlineOrder; active: boolean; onClick: () => 
       </div>
       <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
         <span className="flex items-center gap-2">
-          <span>{items.length} item{items.length === 1 ? '' : 's'}</span>
+          {isRequest ? (
+            <span>
+              {o.prescriptionCount ? `${o.prescriptionCount} photo${o.prescriptionCount === 1 ? '' : 's'}` : ''}
+              {o.prescriptionCount && o.requestedCount ? ' · ' : ''}
+              {o.requestedCount ? `${o.requestedCount} asked` : ''}
+            </span>
+          ) : (
+            <span>{items.length} item{items.length === 1 ? '' : 's'}</span>
+          )}
           <span className="inline-flex items-center gap-1">
             {o.fulfillment === 'pickup' ? <Store className="h-3 w-3" /> : <Bike className="h-3 w-3" />}
             {o.fulfillment === 'pickup' ? 'Pickup' : 'Delivery'}
           </span>
-          {o.prescriptionUrl && (
+          {(o.prescriptionUrl || (isRequest && (o.prescriptionCount || 0) > 0)) && (
             <span className="inline-flex items-center gap-1 text-violet-600">
               <FileImage className="h-3 w-3" /> Rx
             </span>
           )}
         </span>
-        <span className="font-mono font-black text-dark text-sm">{tk(o.total)}</span>
+        {isRequest && o.status === 'pending' ? (
+          <span className="text-[11px] font-bold text-rose-600">দাম বাকি</span>
+        ) : (
+          <span className="font-mono font-black text-dark text-sm">{tk(o.total)}</span>
+        )}
       </div>
       <div className="mt-1.5 flex items-center justify-between text-[10.5px] text-slate-400">
-        <span>{timeAgo(o.createdAt)}</span>
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {timeAgo(o.createdAt)}
+          {open && o.reviewing && (
+            <span className="inline-flex items-center gap-1 px-1.5 rounded-md bg-amber-50 text-amber-800 font-bold">
+              <Eye className="h-3 w-3" /> {o.reviewing.name} দেখছেন
+            </span>
+          )}
+          {left && (
+            <span className={`inline-flex items-center gap-1 font-bold ${/min|time/.test(left) ? 'text-rose-600' : 'text-slate-500'}`}>
+              <Clock className="h-3 w-3" /> {left}
+            </span>
+          )}
+          {isRequest && (o.callAttempts || 0) > 0 && (
+            <span className="inline-flex items-center gap-1 text-slate-500">
+              <PhoneCall className="h-3 w-3" /> {o.callAttempts}
+            </span>
+          )}
+        </span>
         <ChevronRight className="h-3.5 w-3.5" />
       </div>
     </button>
@@ -319,7 +357,10 @@ const OrderDetail: React.FC<{ id: string }> = ({ id }) => {
     setReason('');
   }, [id]);
 
-  const next = useMemo(() => (o?.nextStatuses || []).filter((s) => s !== 'cancelled'), [o]);
+  const isRequest = o?.orderType === 'request';
+  const reviewing = isRequest && (o?.status === 'pending' || o?.status === 'priced');
+  // a prescription order is priced and agreed through the review panel; only later steps use these buttons
+  const next = useMemo(() => (reviewing ? [] : (o?.nextStatuses || []).filter((s) => s !== 'cancelled' && s !== 'pending' && s !== 'priced')), [o, reviewing]);
   const canCancel = (o?.nextStatuses || []).includes('cancelled');
 
   const go = async (status: OnlineOrderStatus, why?: string) => {
@@ -342,7 +383,10 @@ const OrderDetail: React.FC<{ id: string }> = ({ id }) => {
     );
   }
   const items = Array.isArray(o.items) ? o.items : [];
-  const steps: OnlineOrderStatus[] = ['pending', 'confirmed', 'packed', o.fulfillment === 'pickup' ? 'ready_for_pickup' : 'out_for_delivery', 'completed'];
+  const steps: OnlineOrderStatus[] = [
+    'pending',
+    ...(isRequest ? (['priced'] as OnlineOrderStatus[]) : []),
+    'confirmed', 'packed', o.fulfillment === 'pickup' ? 'ready_for_pickup' : 'out_for_delivery', 'completed'];
   const reached = new Set((o.timeline || []).map((t) => t.status));
   const isImage = o.prescriptionUrl && !/\.pdf($|\?)/i.test(o.prescriptionUrl);
 
@@ -432,7 +476,29 @@ const OrderDetail: React.FC<{ id: string }> = ({ id }) => {
           <div className="text-slate-500">Payment: {o.paymentMethod}</div>
         </div>
 
-        {/* prescription */}
+        {/* prescription (old catalog orders; request orders show the gallery below) */}
+        {isRequest ? (
+          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 text-xs space-y-1.5">
+            <div className="font-bold flex items-center gap-1.5">
+              <FileImage className="h-4 w-4 text-violet-600" /> Prescription order
+            </div>
+            <div className="text-slate-600">
+              {o.prescriptionCount || 0} photo(s) · {(o.requestedItems || []).length} medicine(s) typed
+            </div>
+            {o.pricedByName && (
+              <div className="text-slate-500">
+                Priced by {o.pricedByName}
+                {o.pricedAt ? ` · ${when(o.pricedAt)}` : ''}
+              </div>
+            )}
+            {o.customerApprovedVia && (
+              <div className="text-emerald-700 font-semibold">
+                Customer agreed {o.customerApprovedVia === 'app' ? 'in the app' : o.customerApprovedVia === 'phone' ? 'on the phone' : '(confirmed by staff)'}
+                {o.customerApprovedAt ? <span className="text-slate-400 font-normal"> · {when(o.customerApprovedAt)}</span> : null}
+              </div>
+            )}
+          </div>
+        ) : (
         <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 text-xs">
           <div className="font-bold flex items-center gap-1.5 mb-2">
             <FileImage className="h-4 w-4 text-violet-600" /> Prescription
@@ -452,9 +518,23 @@ const OrderDetail: React.FC<{ id: string }> = ({ id }) => {
             <div className="text-slate-400">No prescription attached.</div>
           )}
         </div>
+        )}
       </div>
 
-      {/* items */}
+      {reviewing && (
+        <div className="px-5 pb-4">
+          <RequestReview order={o} />
+        </div>
+      )}
+      {isRequest && !reviewing && (
+        <div className="px-5 pb-4 space-y-4">
+          <RequestSource order={o} />
+          <BillView order={o} />
+        </div>
+      )}
+
+      {/* items (old catalog orders) */}
+      {!isRequest && (
       <div className="px-5">
         <table className="w-full text-xs">
           <thead>
@@ -498,6 +578,7 @@ const OrderDetail: React.FC<{ id: string }> = ({ id }) => {
           </div>
         </div>
       </div>
+      )}
 
       {/* actions */}
       <div className="px-5 pb-5 space-y-3">

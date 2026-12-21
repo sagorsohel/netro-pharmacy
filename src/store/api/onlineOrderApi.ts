@@ -1,10 +1,12 @@
 import { baseApi } from './baseApi';
 
 /** Orders placed in the Netro Pharmacy customer app. They go to the main branch. */
-export type OnlineOrderStatus = 'pending' | 'confirmed' | 'packed' | 'out_for_delivery' | 'ready_for_pickup' | 'completed' | 'cancelled';
+export type OnlineOrderStatus = 'pending' | 'priced' | 'confirmed' | 'packed' | 'out_for_delivery' | 'ready_for_pickup' | 'completed' | 'cancelled';
 
 export interface OnlineOrderItem {
-  medicineId: string;
+  /** request orders: stock = from the inventory, custom = staff price (not in stock), unavailable = could not be found */
+  lineType?: 'stock' | 'custom' | 'unavailable';
+  medicineId: string | null;
   name: string;
   generic?: string;
   category?: string;
@@ -14,7 +16,55 @@ export interface OnlineOrderItem {
   totalPrice: number;
   piecePerPacket?: number;
   piecesDeducted?: number;
+  unitLabel?: string;
+  costPrice?: number;
+  note?: string | null;
 }
+
+/** what the customer typed in the app */
+export interface RequestedItem {
+  name: string;
+  quantity?: number | null;
+  unit?: string | null;
+}
+
+export interface PrescriptionPreview {
+  kind: 'image' | 'pdf' | string;
+  format?: string | null;
+  /** signed link, works for ~15 minutes */
+  url: string;
+  expiresInSeconds?: number;
+}
+
+export interface OrderClaim {
+  id: string;
+  name: string;
+  at: string;
+  until: string;
+}
+
+/** a medicine found by the bill search */
+export interface OrderMedicineHit {
+  id: string;
+  name: string;
+  generic?: string | null;
+  category?: string | null;
+  unit: string;
+  strip: string;
+  perStrip: number;
+  piecePrice: number;
+  stripPrice: number;
+  available: number;
+  lowStock: boolean;
+}
+
+/** one line sent to PUT /online-orders/:id/items */
+export type BillLinePayload =
+  | { medicineId: string; unitType: 'piece' | 'strip'; quantity: number }
+  | { custom: true; name: string; quantity: number; unitLabel?: string; unitPrice: number; costPrice?: number }
+  | { unavailable: true; name: string; quantity?: number | null; note?: string };
+
+export type CallOutcome = 'confirmed' | 'no_answer' | 'call_later' | 'rejected';
 
 export interface OnlineOrderEvent {
   status: OnlineOrderStatus;
@@ -60,6 +110,22 @@ export interface OnlineOrder {
   updatedAt: string;
   member?: { id: string; memberCode: string; name: string; phone: string } | null;
   nextStatuses?: OnlineOrderStatus[];
+  /** cart = old catalog order, request = prescription / typed list */
+  orderType?: 'cart' | 'request';
+  requestedItems?: RequestedItem[];
+  prescriptionCount?: number;
+  requestedCount?: number;
+  prescriptionPreviews?: PrescriptionPreview[];
+  reviewing?: OrderClaim | null;
+  pricedAt?: string | null;
+  pricedByName?: string | null;
+  callAttempts?: number;
+  lastCallAt?: string | null;
+  lastCallOutcome?: CallOutcome | null;
+  customerApprovedVia?: 'app' | 'phone' | 'staff' | null;
+  customerApprovedAt?: string | null;
+  /** request orders cancel themselves after this if not confirmed */
+  expiresAt?: string | null;
 }
 
 export interface OnlineOrderSettings {
@@ -103,6 +169,7 @@ export interface ConfirmHistoryResponse {
 
 export interface OnlineOrderSummary {
   pending: number;
+  priced?: number;
   active: number;
   /** today (Dhaka) */
   today?: { delivered: number; amount: number; deliveryCharges: number; cancelled: number };
@@ -134,6 +201,27 @@ export const onlineOrderApi = baseApi.injectEndpoints({
       query: ({ id, ...body }) => ({ url: `/online-orders/${id}/status`, method: 'PATCH', body }),
       invalidatesTags: ['OnlineOrders', 'Medicines', 'Invoices', 'Stats', 'Customers'],
     }),
+    claimOnlineOrder: builder.mutation<{ message: string; data: { reviewing: OrderClaim | null } }, { id: string; force?: boolean }>({
+      query: ({ id, force }) => ({ url: `/online-orders/${id}/claim`, method: 'POST', body: { force: !!force } }),
+      invalidatesTags: ['OnlineOrders'],
+    }),
+    releaseOnlineOrderClaim: builder.mutation<{ data: { reviewing: null } }, string>({
+      query: (id) => ({ url: `/online-orders/${id}/claim`, method: 'DELETE' }),
+      invalidatesTags: ['OnlineOrders'],
+    }),
+    updateOnlineOrderItems: builder.mutation<{ message: string; data: OnlineOrder }, { id: string; lines: BillLinePayload[]; force?: boolean }>({
+      query: ({ id, ...body }) => ({ url: `/online-orders/${id}/items`, method: 'PUT', body }),
+      invalidatesTags: ['OnlineOrders'],
+    }),
+    logOnlineOrderCall: builder.mutation<{ message: string; data: OnlineOrder }, { id: string; outcome: CallOutcome; note?: string }>({
+      query: ({ id, ...body }) => ({ url: `/online-orders/${id}/call`, method: 'POST', body }),
+      invalidatesTags: ['OnlineOrders', 'Medicines', 'Stats'],
+    }),
+    searchOrderMedicines: builder.query<OrderMedicineHit[], string>({
+      query: (q) => ({ url: '/online-orders/medicine-search', params: { q } }),
+      transformResponse: (res: { data: OrderMedicineHit[] }) => res.data,
+      keepUnusedDataFor: 30,
+    }),
     getConfirmHistory: builder.query<ConfirmHistoryResponse, { from?: string; to?: string; staffId?: string; page?: number }>({
       query: (params) => ({ url: '/online-orders/confirm-history', params }),
       providesTags: ['OnlineOrders'],
@@ -159,4 +247,9 @@ export const {
   useGetOnlineOrderSettingsQuery,
   useUpdateOnlineOrderSettingsMutation,
   useGetConfirmHistoryQuery,
+  useClaimOnlineOrderMutation,
+  useReleaseOnlineOrderClaimMutation,
+  useUpdateOnlineOrderItemsMutation,
+  useLogOnlineOrderCallMutation,
+  useSearchOrderMedicinesQuery,
 } = onlineOrderApi;
