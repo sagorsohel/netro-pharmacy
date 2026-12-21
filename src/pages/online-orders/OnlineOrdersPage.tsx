@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  Banknote,
   Bike,
   CheckCircle2,
   ChevronRight,
@@ -9,13 +10,16 @@ import {
   Clock,
   ExternalLink,
   FileImage,
+  History,
   Loader2,
   MapPin,
   Package,
+  Pencil,
   Phone,
   RefreshCw,
   Search,
   Settings2,
+  ShieldCheck,
   ShoppingBag,
   Smartphone,
   Store,
@@ -28,9 +32,12 @@ import {
 } from 'lucide-react';
 import { useAppSelector } from '../../store/hooks';
 import {
+  useAssignOrderRiderMutation,
+  useGetCashHandoversQuery,
   useGetOnlineOrdersQuery,
   useGetOnlineOrderQuery,
   useGetOnlineOrderSummaryQuery,
+  useGetRidersQuery,
   useUpdateOnlineOrderStatusMutation,
   useGetOnlineOrderSettingsQuery,
   useUpdateOnlineOrderSettingsMutation,
@@ -39,6 +46,10 @@ import {
   type OnlineOrderStatus,
 } from '../../store/api/onlineOrderApi';
 import { BillView, RequestReview, RequestSource, timeLeft } from './RequestReview';
+import { DeliverySettingsModal } from './DeliverySettingsModal';
+import { OrderHistoryPanel } from './OrderHistoryPanel';
+import { RidersPanel } from './RidersPanel';
+import { CashHandoversPanel } from './CashHandoversPanel';
 
 const tk = (n: number | string) => `৳${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const timeAgo = (d: string) => {
@@ -96,6 +107,7 @@ const StatusChip: React.FC<{ status: OnlineOrderStatus }> = ({ status }) => {
 export const OnlineOrdersPage: React.FC = () => {
   const { user, pharmacy } = useAppSelector((s) => s.auth);
   const canSettings = user?.role === 'owner' || user?.role === 'manager';
+  const [view, setView] = useState<'orders' | 'history' | 'riders' | 'cash'>('orders');
   const [tab, setTab] = useState('pending');
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
@@ -104,6 +116,8 @@ export const OnlineOrdersPage: React.FC = () => {
     return () => clearTimeout(t);
   }, [search]);
   const { data, isLoading, isFetching, refetch } = useGetOnlineOrdersQuery({ status: tab, search: q || undefined }, { pollingInterval: 20000 });
+  const { data: cashData } = useGetCashHandoversQuery({ status: 'pending' }, { skip: !canSettings, pollingInterval: 30000 });
+  const pendingHandovers = cashData?.pendingCount || 0;
   const orders = data?.data || [];
   const counts = data?.counts || {};
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -117,6 +131,7 @@ export const OnlineOrdersPage: React.FC = () => {
   const wanted = params.get('order');
   useEffect(() => {
     if (!wanted) return;
+    setView('orders');
     setTab('all');
     setSearch('');
     setSelectedId(wanted);
@@ -159,6 +174,41 @@ export const OnlineOrdersPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Section switcher */}
+      <div className="flex flex-wrap gap-1.5 bg-white rounded-2xl border border-slate-100 p-1.5 w-fit">
+        {(
+          [
+            { id: 'orders', label: 'Orders', icon: ShoppingBag, show: true },
+            { id: 'history', label: 'History & Profit', icon: History, show: true },
+            { id: 'riders', label: 'Riders', icon: Bike, show: canSettings },
+            { id: 'cash', label: 'Cash Handovers', icon: Banknote, show: canSettings, badge: pendingHandovers },
+          ] as const
+        )
+          .filter((v) => v.show)
+          .map((v) => {
+            const active = view === v.id;
+            const Icon = v.icon;
+            return (
+              <button
+                key={v.id}
+                type="button"
+                onClick={() => setView(v.id)}
+                className={`inline-flex items-center gap-1.5 px-3.5 h-9 rounded-xl text-xs font-bold transition cursor-pointer ${
+                  active ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {v.label}
+                {'badge' in v && v.badge ? (
+                  <span className={`min-w-5 h-5 px-1.5 rounded-full text-[10px] flex items-center justify-center ${active ? 'bg-white/25 text-white' : 'bg-rose-500 text-white'}`}>
+                    {v.badge}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+      </div>
+
       {!pharmacy?.isMainBranch && (
         <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex gap-2">
           <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -166,81 +216,97 @@ export const OnlineOrdersPage: React.FC = () => {
         </div>
       )}
 
-      <TodayStrip />
-
       {showSettings && canSettings && <SettingsCard />}
       {showSettings && canSettings && <ConfirmedByCard />}
 
-      {/* Tabs + search */}
-      <div className="bg-white rounded-3xl border border-slate-100 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex gap-1 overflow-x-auto no-scrollbar">
-          {TABS.map((t) => {
-            const n = counts[t.id] || 0;
-            const on = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => {
-                  setTab(t.id);
-                  setSelectedId(null);
-                }}
-                className={`shrink-0 inline-flex items-center gap-1.5 px-3 h-9 rounded-xl text-xs font-bold transition cursor-pointer ${
-                  on ? 'bg-emerald-600 text-white' : 'text-slate-500 hover:bg-slate-50 hover:text-dark'
-                }`}
-              >
-                {t.label}
-                {n > 0 && (
-                  <span
-                    className={`min-w-5 h-5 px-1.5 rounded-full text-[10px] flex items-center justify-center ${
-                      on ? 'bg-white/20 text-white' : t.id === 'pending' ? 'bg-rose-500 text-white' : 'bg-slate-100 text-slate-600'
+      {view === 'history' ? (
+        <OrderHistoryPanel
+          onOpenOrder={(id) => {
+            setView('orders');
+            setTab('all');
+            setSelectedId(id);
+          }}
+        />
+      ) : view === 'riders' && canSettings ? (
+        <RidersPanel />
+      ) : view === 'cash' && canSettings ? (
+        <CashHandoversPanel />
+      ) : (
+        <>
+          <TodayStrip />
+
+          {/* Tabs + search */}
+          <div className="bg-white rounded-3xl border border-slate-100 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex gap-1 overflow-x-auto no-scrollbar">
+              {TABS.map((t) => {
+                const n = counts[t.id] || 0;
+                const on = tab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setTab(t.id);
+                      setSelectedId(null);
+                    }}
+                    className={`shrink-0 inline-flex items-center gap-1.5 px-3 h-9 rounded-xl text-xs font-bold transition cursor-pointer ${
+                      on ? 'bg-emerald-600 text-white' : 'text-slate-500 hover:bg-slate-50 hover:text-dark'
                     }`}
                   >
-                    {n}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-        <div className="relative lg:w-72">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Order no, name or phone…"
-            className="w-full h-9 pl-9 pr-3 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white"
-          />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,380px)_1fr] gap-4 items-start">
-        {/* List */}
-        <div className="space-y-2.5">
-          {isLoading ? (
-            <div className="h-40 flex items-center justify-center text-slate-400">
-              <Loader2 className="h-6 w-6 animate-spin" />
+                    {t.label}
+                    {n > 0 && (
+                      <span
+                        className={`min-w-5 h-5 px-1.5 rounded-full text-[10px] flex items-center justify-center ${
+                          on ? 'bg-white/20 text-white' : t.id === 'pending' ? 'bg-rose-500 text-white' : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {n}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
-          ) : orders.length === 0 ? (
-            <div className="bg-white rounded-3xl border border-dashed border-slate-200 p-10 text-center">
-              <ShoppingBag className="h-8 w-8 text-slate-300 mx-auto" />
-              <div className="text-sm font-bold mt-2">No orders here</div>
-              <div className="text-xs text-slate-500 mt-1">{tab === 'pending' ? 'New orders from the app will show here.' : 'Try another tab.'}</div>
+            <div className="relative lg:w-72">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Order no, name or phone…"
+                className="w-full h-9 pl-9 pr-3 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white"
+              />
             </div>
-          ) : (
-            orders.map((o) => <OrderCard key={o.id} order={o} active={o.id === selectedId} onClick={() => setSelectedId(o.id)} />)
-          )}
-        </div>
+          </div>
 
-        {/* Detail */}
-        <div className="lg:sticky lg:top-0">
-          {selectedId ? (
-            <OrderDetail id={selectedId} />
-          ) : (
-            <div className="bg-white rounded-3xl border border-slate-100 p-10 text-center text-xs text-slate-400">Choose an order to see it.</div>
-          )}
-        </div>
-      </div>
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,380px)_1fr] gap-4 items-start">
+            {/* List */}
+            <div className="space-y-2.5">
+              {isLoading ? (
+                <div className="h-40 flex items-center justify-center text-slate-400">
+                  <Loader2 className="h-6 w-6 animate-spin" />
+                </div>
+              ) : orders.length === 0 ? (
+                <div className="bg-white rounded-3xl border border-dashed border-slate-200 p-10 text-center">
+                  <ShoppingBag className="h-8 w-8 text-slate-300 mx-auto" />
+                  <div className="text-sm font-bold mt-2">No orders here</div>
+                  <div className="text-xs text-slate-500 mt-1">{tab === 'pending' ? 'New orders from the app will show here.' : 'Try another tab.'}</div>
+                </div>
+              ) : (
+                orders.map((o) => <OrderCard key={o.id} order={o} active={o.id === selectedId} onClick={() => setSelectedId(o.id)} />)
+              )}
+            </div>
+
+            {/* Detail */}
+            <div className="lg:sticky lg:top-0">
+              {selectedId ? (
+                <OrderDetail id={selectedId} />
+              ) : (
+                <div className="bg-white rounded-3xl border border-slate-100 p-10 text-center text-xs text-slate-400">Choose an order to see it.</div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 };
@@ -526,6 +592,38 @@ const OrderDetail: React.FC<{ id: string }> = ({ id }) => {
           <RequestReview order={o} />
         </div>
       )}
+      {o.fulfillment === 'delivery' && ['confirmed', 'packed', 'out_for_delivery', 'completed'].includes(o.status) && (
+        <div className="px-5 pb-4">
+          <RiderAssignCard order={o} />
+        </div>
+      )}
+      {o.status === 'completed' && (o.completedByName || o.profit !== null && o.profit !== undefined) && (
+        <div className="px-5 pb-4">
+          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div>
+              <span className="text-slate-500">Completed by: </span>
+              <b className="text-dark inline-flex items-center gap-1">
+                {o.completedByName || '—'}
+                {o.deliveredWithOtp && (
+                  <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-full">
+                    <ShieldCheck className="h-3 w-3" /> OTP verified
+                  </span>
+                )}
+              </b>
+              {o.completedByType && <span className="text-slate-400"> ({o.completedByType === 'rider' ? 'Rider' : o.completedByType === 'admin' ? 'Admin' : 'Staff'})</span>}
+            </div>
+            {o.profit !== null && o.profit !== undefined && (
+              <div className="flex items-center gap-3 font-mono">
+                <span className="text-slate-500">Cost: {tk(o.costTotal || 0)}</span>
+                <span className={`font-black ${Number(o.profit) >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                  {Number(o.profit) >= 0 ? 'Profit ' : 'Loss '}
+                  {tk(Math.abs(Number(o.profit)))}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
       {isRequest && !reviewing && (
         <div className="px-5 pb-4 space-y-4">
           <RequestSource order={o} />
@@ -702,11 +800,96 @@ const OrderDetail: React.FC<{ id: string }> = ({ id }) => {
   );
 };
 
+/** assign/change delivery rider for confirmed/packed delivery orders; show rider info afterwards */
+const RiderAssignCard: React.FC<{ order: OnlineOrder }> = ({ order: o }) => {
+  const assignable = o.status === 'confirmed' || o.status === 'packed';
+  const { data: riders = [] } = useGetRidersQuery({ active: true }, { skip: !assignable });
+  const [assign, { isLoading }] = useAssignOrderRiderMutation();
+  const [selected, setSelected] = useState(o.riderId || '');
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    setSelected(o.riderId || '');
+    setMsg(null);
+  }, [o.id, o.riderId]);
+
+  const save = async () => {
+    setMsg(null);
+    try {
+      const res = await assign({ id: o.id, riderId: selected || null }).unwrap();
+      setMsg({ ok: true, text: res.message });
+    } catch (e: any) {
+      setMsg({ ok: false, text: e?.data?.message || 'Could not assign rider.' });
+    }
+  };
+
+  return (
+    <div className="p-3.5 rounded-2xl bg-sky-50/60 border border-sky-100 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-xs font-black text-sky-900 flex items-center gap-1.5">
+          <Bike className="h-4 w-4 text-sky-600" /> Delivery Rider
+        </div>
+        {o.hasDeliveryOtp && o.status !== 'completed' && (
+          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${o.otpLocked ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-white text-emerald-700 border-emerald-200'}`}>
+            {o.otpLocked ? 'OTP locked (5 wrong tries)' : '6-digit code active on customer app'}
+          </span>
+        )}
+      </div>
+
+      {assignable ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={selected}
+            onChange={(e) => setSelected(e.target.value)}
+            className="flex-1 min-w-44 h-9 px-3 rounded-xl border border-sky-200 bg-white text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-sky-500"
+            aria-label="Choose delivery rider"
+          >
+            <option value="">No rider yet (open for riders to pick)</option>
+            {riders.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name} · {r.phone} {r.activeOrders ? `(${r.activeOrders} active)` : ''}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            disabled={isLoading || selected === (o.riderId || '')}
+            onClick={save}
+            className="h-9 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+          >
+            {isLoading ? 'Saving…' : selected ? 'Assign rider' : 'Remove rider'}
+          </button>
+        </div>
+      ) : o.riderName ? (
+        <div className="text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            <b>{o.riderName}</b>
+            {o.riderPhone && (
+              <a href={`tel:${o.riderPhone}`} className="ml-2 text-sky-700 font-mono hover:underline">
+                {o.riderPhone}
+              </a>
+            )}
+          </span>
+          {o.cashStatus && (
+            <span className="px-2 py-0.5 rounded-full bg-white border border-sky-200 text-[10px] font-bold capitalize">
+              Cash: {o.cashStatus.replace('_', ' ')}
+            </span>
+          )}
+        </div>
+      ) : (
+        <div className="text-xs text-slate-500">No rider assigned.</div>
+      )}
+      {msg && <div className={`text-[11px] font-semibold ${msg.ok ? 'text-emerald-700' : 'text-rose-600'}`}>{msg.text}</div>}
+    </div>
+  );
+};
+
 const SettingsCard: React.FC = () => {
   const { data: s, isLoading } = useGetOnlineOrderSettingsQuery();
   const [save, { isLoading: saving }] = useUpdateOnlineOrderSettingsMutation();
   const [form, setForm] = useState({ onlineOrdersEnabled: true, deliveryEnabled: true, pickupEnabled: true });
   const [msg, setMsg] = useState<string | null>(null);
+  const [deliveryModalOpen, setDeliveryModalOpen] = useState(false);
   useEffect(() => {
     if (s)
       setForm({
@@ -724,6 +907,22 @@ const SettingsCard: React.FC = () => {
       </span>
     </label>
   );
+  const dp = s?.deliveryPricing;
+  const isPerKm = dp?.mode === 'per_km';
+  const chargeLabel = isPerKm
+    ? dp.baseCharge > 0 || dp.baseKm > 0
+      ? `${tk(dp.baseCharge)} + ${tk(dp.perKmRate)}/km`
+      : `${tk(dp.perKmRate)}/km`
+    : tk(s?.deliveryCharge || 0);
+  const chargeSub = isPerKm
+    ? [
+        dp.baseKm > 0 ? `after ${dp.baseKm} km` : 'per km',
+        dp.minCharge > 0 ? `min ${tk(dp.minCharge)}` : null,
+        dp.maxKm ? `up to ${dp.maxKm} km` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : 'Flat charge · tap to set per km';
   if (isLoading) return null;
   return (
     <div className="bg-white rounded-3xl border border-emerald-100 p-4 space-y-3">
@@ -734,20 +933,20 @@ const SettingsCard: React.FC = () => {
         {toggle('onlineOrdersEnabled', 'Take online orders', 'Off = the app shows "closed"')}
         {toggle('deliveryEnabled', 'Home delivery', 'Customer gives an address')}
         {toggle('pickupEnabled', 'Pickup at counter', 'Customer collects it')}
-        <div className="p-3 rounded-2xl border border-slate-100 bg-slate-50/60">
-          <span className="block text-xs font-bold">Delivery charge</span>
-          <span className="block mt-1 text-sm font-mono text-dark">
-            {s?.deliveryPricing?.mode === 'per_km'
-              ? `${tk(s.deliveryPricing.baseCharge)} + ${tk(s.deliveryPricing.perKmRate)}/km`
-              : tk(s?.deliveryCharge || 0)}
+        <button
+          type="button"
+          onClick={() => setDeliveryModalOpen(true)}
+          className="text-left p-3 rounded-2xl border border-slate-100 bg-slate-50/60 hover:border-emerald-300 hover:bg-emerald-50/40 transition cursor-pointer group"
+        >
+          <span className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold">Delivery charge</span>
+            <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-emerald-700 group-hover:underline">
+              <Pencil className="h-3 w-3" /> Edit
+            </span>
           </span>
-          <span className="block text-[10.5px] text-slate-500">
-            {s?.deliveryPricing?.mode === 'per_km'
-              ? `after ${s.deliveryPricing.baseKm} km${s.deliveryPricing.maxKm ? ` · up to ${s.deliveryPricing.maxKm} km` : ''} · `
-              : ''}
-            set by the hospital admin
-          </span>
-        </div>
+          <span className="block mt-1 text-sm font-mono text-dark">{chargeLabel}</span>
+          <span className="block text-[10.5px] text-slate-500">{chargeSub}</span>
+        </button>
       </div>
       <div className="flex items-center justify-end gap-3">
         {msg && <span className="text-xs text-emerald-700 font-semibold">{msg}</span>}
@@ -768,6 +967,7 @@ const SettingsCard: React.FC = () => {
           {saving ? 'Saving…' : 'Save settings'}
         </button>
       </div>
+      <DeliverySettingsModal isOpen={deliveryModalOpen} onClose={() => setDeliveryModalOpen(false)} />
     </div>
   );
 };

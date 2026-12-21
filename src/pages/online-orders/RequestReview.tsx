@@ -244,6 +244,16 @@ export const RequestReview: React.FC<{ order: OnlineOrder }> = ({ order: o }) =>
       setMsg({ ok: false, text: errText(e, 'Could not send the price.') });
     }
   };
+  const confirmNow = async () => {
+    setMsg(null);
+    try {
+      const r = await setStatus({ id: o.id, status: 'confirmed' }).unwrap();
+      setEditing(false);
+      setMsg({ ok: true, text: r.message });
+    } catch (e) {
+      setMsg({ ok: false, text: errText(e, 'Could not confirm the order.') });
+    }
+  };
   const call = async (outcome: CallOutcome, note?: string) => {
     setMsg(null);
     try {
@@ -363,30 +373,50 @@ export const RequestReview: React.FC<{ order: OnlineOrder }> = ({ order: o }) =>
       )}
       {o.status === 'pending' && <p className="text-[10.5px] text-slate-500">“দাম পাঠান” sends the bill to the customer's app. Then call them to agree on the price.</p>}
 
-      {o.status === 'priced' && !dirty && (
-        <div className="p-3.5 rounded-2xl border border-slate-100 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-sm font-black flex items-center gap-1.5">
-              <PhoneCall className="h-4 w-4 text-emerald-600" /> After the call
+      {o.status === 'priced' && !dirty && !showEditor && (
+        <div className="space-y-3">
+          <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-sm font-black text-emerald-900">দাম পাঠানো হয়েছে · মোট {tk(o.total)}</div>
+              <div className="text-[11px] text-emerald-800/80">
+                কাস্টমার অ্যাপে কনফার্ম করতে পারেন, অথবা আপনি চাইলে এখান থেকেই সরাসরি কনফার্ম করতে পারেন।
+              </div>
             </div>
-            <span className="text-[10.5px] text-slate-500">The customer can also tap “দাম ঠিক আছে” in the app.</span>
+            <button
+              type="button"
+              disabled={busy || logging}
+              onClick={confirmNow}
+              className="h-11 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold inline-flex items-center gap-2 shadow-sm shadow-emerald-600/25 cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+              কনফার্ম করুন
+            </button>
           </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-            {OUTCOMES.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                disabled={logging}
-                title={c.hint}
-                onClick={() => (c.id === 'rejected' ? setRejectOpen(true) : call(c.id))}
-                className={`h-14 rounded-2xl border text-sm font-bold flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-50 ${c.cls}`}
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <c.icon className="h-4 w-4" /> {c.label}
-                </span>
-                <span className="text-[9.5px] font-medium opacity-75">{c.hint.split(' — ')[0]}</span>
-              </button>
-            ))}
+
+          <div className="p-3.5 rounded-2xl border border-slate-100 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-sm font-black flex items-center gap-1.5">
+                <PhoneCall className="h-4 w-4 text-emerald-600" /> After the call
+              </div>
+              <span className="text-[10.5px] text-slate-500">The customer can also tap “দাম ঠিক আছে” in the app.</span>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+              {OUTCOMES.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  disabled={busy || logging}
+                  title={c.hint}
+                  onClick={() => (c.id === 'rejected' ? setRejectOpen(true) : call(c.id))}
+                  className={`h-14 rounded-2xl border text-sm font-bold flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-50 ${c.cls}`}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <c.icon className="h-4 w-4" /> {c.label}
+                  </span>
+                  <span className="text-[9.5px] font-medium opacity-75">{c.hint.split(' — ')[0]}</span>
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       )}
