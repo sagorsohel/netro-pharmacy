@@ -36,9 +36,9 @@ export const ALL_PERMISSION_KEYS = PERMISSIONS.map((p) => p.key);
 
 /** Ready-made sets the owner can pick with one click */
 export const PERMISSION_PRESETS: { id: string; label: string; keys: PermissionKey[] }[] = [
-  { id: 'pos', label: 'POS only', keys: ['pos'] },
+  { id: 'pos', label: 'POS only', keys: ['pos', 'online_orders'] },
   { id: 'sales', label: 'Sales counter', keys: ['pos', 'invoices', 'customers', 'online_orders'] },
-  { id: 'store', label: 'Store keeper', keys: ['inventory', 'stock_in', 'purchases', 'suppliers'] },
+  { id: 'store', label: 'Store keeper', keys: ['inventory', 'stock_in', 'purchases', 'suppliers', 'online_orders'] },
   { id: 'all', label: 'Everything', keys: ALL_PERMISSION_KEYS },
 ];
 
@@ -48,7 +48,11 @@ export const isFullAccessRole = (role?: string | null) => role === 'owner' || ro
 export const userPermissions = (user?: Pick<PharmacyUser, 'role' | 'permissions'> | null): PermissionKey[] => {
   if (!user) return [];
   if (isFullAccessRole(user.role)) return ALL_PERMISSION_KEYS;
-  if (Array.isArray(user.permissions)) return user.permissions.filter((k): k is PermissionKey => ALL_PERMISSION_KEYS.includes(k as PermissionKey));
+  // all pharmacy roles can fulfill online orders
+  if (Array.isArray(user.permissions)) {
+    const clean = user.permissions.filter((k): k is PermissionKey => ALL_PERMISSION_KEYS.includes(k as PermissionKey));
+    return clean.includes('online_orders') ? clean : [...clean, 'online_orders'];
+  }
   return ALL_PERMISSION_KEYS;
 };
 

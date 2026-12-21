@@ -7,9 +7,9 @@ import type { PermissionKey } from '../../lib/permissions';
 
 // a sensible starting set of pages for each role (the owner can change it)
 const ROLE_DEFAULT_PAGES: Record<string, PermissionKey[]> = {
-  pharmacist: ['pos', 'inventory', 'invoices', 'customers'],
-  cashier: ['pos', 'invoices', 'customers'],
-  staff: ['pos'],
+  pharmacist: ['pos', 'inventory', 'invoices', 'customers', 'online_orders'],
+  cashier: ['pos', 'invoices', 'customers', 'online_orders'],
+  staff: ['pos', 'online_orders'],
 };
 import {
   ArrowLeft,
