@@ -20,6 +20,7 @@ import {
   HandCoins,
   Contact,
   Smartphone,
+  Fingerprint,
 } from 'lucide-react';
 import { useGetOnlineOrderSummaryQuery } from '../../store/api/onlineOrderApi';
 
@@ -46,6 +47,7 @@ export const PharmacySidebar: React.FC = () => {
     'product-settings': 'product_settings',
     'online-orders': 'online_orders',
     'staff-sales': 'staff_sales',
+    attendance: 'attendance',
   };
 
   // new orders from the customer app (main branch only)
@@ -62,6 +64,7 @@ export const PharmacySidebar: React.FC = () => {
     { id: 'purchases', path: '/purchases', label: 'Purchase History', icon: History },
     { id: 'invoices', path: '/invoices', label: 'Sales & Invoices', icon: Receipt },
     { id: 'staff-sales', path: '/staff-sales', label: 'Staff Sales History', icon: HandCoins },
+    { id: 'attendance', path: '/attendance', label: 'Staff Attendance', icon: Fingerprint },
     { id: 'customers', path: '/customers', label: 'Customers', icon: Contact },
     { id: 'profit-loss', path: '/profit-loss', label: 'Profit & Loss', icon: TrendingUp },
     { id: 'expenses', path: '/expenses', label: 'Expenses', icon: Wallet },

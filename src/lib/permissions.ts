@@ -14,7 +14,8 @@ export type PermissionKey =
   | 'suppliers'
   | 'product_settings'
   | 'online_orders'
-  | 'staff_sales';
+  | 'staff_sales'
+  | 'attendance';
 
 export const PERMISSIONS: { key: PermissionKey; label: string; desc: string; path: string }[] = [
   { key: 'dashboard', label: 'Dashboard', desc: 'Totals, profit and charts', path: '/dashboard' },
@@ -30,6 +31,7 @@ export const PERMISSIONS: { key: PermissionKey; label: string; desc: string; pat
   { key: 'product_settings', label: 'Product Settings', desc: 'Units, categories, generics, racks', path: '/product-settings' },
   { key: 'online_orders', label: 'Online Orders', desc: 'Orders from the customer app (main branch)', path: '/online-orders' },
   { key: 'staff_sales', label: 'Staff Sales History', desc: 'Daily sales per staff and cash given to the owner (staff see only their own)', path: '/staff-sales' },
+  { key: 'attendance', label: 'Staff Attendance', desc: 'See and fix staff attendance (owner/manager also change attendance settings)', path: '/attendance' },
 ];
 
 export const ALL_PERMISSION_KEYS = PERMISSIONS.map((p) => p.key);

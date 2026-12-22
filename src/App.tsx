@@ -32,6 +32,7 @@ import { ProductSettingsPage } from './pages/settings/ProductSettingsPage';
 import { SettingsPage } from './pages/settings/SettingsPage';
 import { OnlineOrdersPage } from './pages/online-orders/OnlineOrdersPage';
 import { StaffSalesPage } from './pages/staff-sales/StaffSalesPage';
+import { AttendancePage } from './pages/attendance/AttendancePage';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const isAuthenticated = useAppSelector((state) => state.auth.isAuthenticated);
@@ -93,6 +94,7 @@ export const App: React.FC = () => {
           <Route path="/suppliers/edit/:id" element={<Allow k="suppliers"><EditSupplierPage /></Allow>} />
           <Route path="/suppliers/:id" element={<Allow k="suppliers"><SupplierDetailsPage /></Allow>} />
           <Route path="/product-settings" element={<Allow k="product_settings"><ProductSettingsPage /></Allow>} />
+          <Route path="/attendance" element={<Allow k="attendance"><AttendancePage /></Allow>} />
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
 
