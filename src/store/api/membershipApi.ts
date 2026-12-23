@@ -13,6 +13,13 @@ export interface MembershipRule {
   redeemAmount: number;
 }
 
+export interface MembershipSettings extends MembershipRule {
+  discountEnabled: boolean;
+  refillDays: number;
+  updatedByName?: string | null;
+  updatedAt?: string | null;
+}
+
 export interface QuoteItem {
   medicineId: string;
   quantity: number;
@@ -65,6 +72,11 @@ export interface PointsTransaction {
 
 export const membershipApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
+    getMembershipSettings: builder.query<MembershipSettings, void>({
+      query: () => '/membership/settings',
+      transformResponse: (res: { data: MembershipSettings }) => res.data,
+      providesTags: ['Membership'],
+    }),
     quoteMembership: builder.query<MembershipQuote, QuoteRequest>({
       query: (body) => ({ url: '/membership/quote', method: 'POST', body }),
       transformResponse: (res: { data: MembershipQuote }) => res.data,
@@ -79,7 +91,7 @@ export const membershipApi = baseApi.injectEndpoints({
   overrideExisting: false,
 });
 
-export const { useQuoteMembershipQuery, useGetMemberTransactionsQuery } = membershipApi;
+export const { useGetMembershipSettingsQuery, useQuoteMembershipQuery, useGetMemberTransactionsQuery } = membershipApi;
 
 /** worth of points in taka */
 export const pointsWorth = (points: number, rule: Pick<MembershipRule, 'redeemPoints' | 'redeemAmount'>) =>

@@ -30,16 +30,23 @@ import {
   Layers,
   ArrowRight,
   Package,
+  Coins,
 } from 'lucide-react';
 import { DeleteConfirmModal } from '../../components/common/DeleteConfirmModal';
 import { StartFreshCard } from '../../components/settings/StartFreshCard';
+import { MembershipRulesCard } from '../../components/settings/MembershipRulesCard';
 
 export const SettingsPage: React.FC = () => {
   const { user, pharmacy } = useAppSelector((state) => state.auth);
   const pharmacyId = pharmacy?.id || 1001;
 
-  // Active Tab: 'profile' | 'packaging'
-  const [activeTab, setActiveTab] = useState<'profile' | 'packaging'>(() => (new URLSearchParams(window.location.search).get('tab') === 'profile' ? 'profile' : 'packaging'));
+  // Active Tab: 'profile' | 'packaging' | 'membership' (membership is main branch, read-only)
+  const [activeTab, setActiveTab] = useState<'profile' | 'packaging' | 'membership'>(() => {
+    const t = new URLSearchParams(window.location.search).get('tab');
+    if (t === 'profile') return 'profile';
+    if (t === 'membership' && pharmacy?.isMainBranch) return 'membership';
+    return 'packaging';
+  });
 
   // Change Password State
   const [changePassword, { isLoading: isChangingPass }] = useChangePasswordMutation();
@@ -241,6 +248,20 @@ export const SettingsPage: React.FC = () => {
               {presets.length}
             </span>
           </button>
+          {pharmacy?.isMainBranch && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('membership')}
+              className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
+                activeTab === 'membership'
+                  ? 'bg-white text-emerald-700 shadow-sm shadow-slate-200'
+                  : 'text-slate-600 hover:text-dark'
+              }`}
+            >
+              <Coins className="h-4 w-4" />
+              <span>Membership &amp; Points</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setActiveTab('profile')}
@@ -909,6 +930,13 @@ export const SettingsPage: React.FC = () => {
             </div>
           </div>
           {user?.role === 'owner' && <StartFreshCard />}
+        </div>
+      )}
+
+      {/* Membership & Points Tab (Main Branch, Read-Only) */}
+      {activeTab === 'membership' && pharmacy?.isMainBranch && (
+        <div className="animate-in fade-in duration-150">
+          <MembershipRulesCard />
         </div>
       )}
 

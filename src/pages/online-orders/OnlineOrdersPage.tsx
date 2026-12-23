@@ -149,7 +149,7 @@ export const OnlineOrdersPage: React.FC = () => {
           </div>
           <div>
             <h1 className="text-xl font-black tracking-tight">Online Orders</h1>
-            <p className="text-xs text-slate-500">Orders from the Netro Pharmacy customer app · the customer gets a notification at every step</p>
+            <p className="text-xs text-slate-500">Orders from the {pharmacy?.name || 'pharmacy'} customer app · the customer gets a notification at every step</p>
           </div>
         </div>
         <div className="flex gap-2">

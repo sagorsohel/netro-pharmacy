@@ -153,7 +153,7 @@ export const printSupplierVoucher = (
         <div class="voucher-wrapper">
           <div class="header">
             <div class="brand-left">
-              <img src="${logoUrl}" alt="Netro Logo" class="logo-img" />
+              <img src="${pharmacy?.logoUrl || logoUrl}" alt="Pharmacy Logo" class="logo-img" />
               <div>
                 <h1 class="hospital-title">${hospitalName}</h1>
                 <div class="subtitle">${subtitle}</div>
@@ -308,7 +308,7 @@ export const printSupplierPaymentReceipt = (
         <div class="wrapper">
           <div class="header">
             <div class="brand">
-              <img src="${logoUrl}" alt="Logo" class="logo" />
+              <img src="${pharmacy?.logoUrl || logoUrl}" alt="Logo" class="logo" />
               <div>
                 <h2 style="margin:0; font-size:18px; font-weight:900;">Netro Adhunik Eye Hospital</h2>
                 <div style="font-size:10px; font-weight:800; color:#008A3D;">SUPPLIER DUE PAYMENT RECEIPT</div>

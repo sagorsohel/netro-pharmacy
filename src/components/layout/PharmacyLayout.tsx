@@ -12,16 +12,29 @@ export const PharmacyLayout: React.FC = () => {
   const { pathname } = useLocation();
   const dispatch = useAppDispatch();
 
-  // the owner may change this user's pages at any time: refresh them on every app load / focus
-  const { data: me } = useGetPharmacyMeQuery(undefined, { refetchOnFocus: true, refetchOnMountOrArgChange: 60 });
+  // keep user permissions and pharmacy profile (name, address, phone, logo, main branch) always in sync
+  const { data: me } = useGetPharmacyMeQuery(undefined, { refetchOnFocus: true, refetchOnMountOrArgChange: true });
   useEffect(() => {
     const u = me?.data?.user;
-    const p = (me?.data as { pharmacy?: { isMainBranch?: boolean } } | undefined)?.pharmacy;
-    if (u)
+    const p = me?.data?.pharmacy;
+    if (u || p)
       dispatch(
         updateProfile({
-          user: { role: u.role, name: u.name, permissions: u.permissions ?? null },
-          ...(p ? { pharmacy: { isMainBranch: Boolean(p.isMainBranch) } } : {}),
+          ...(u ? { user: { role: u.role, name: u.name, permissions: u.permissions ?? null } } : {}),
+          ...(p
+            ? {
+                pharmacy: {
+                  id: p.id,
+                  name: p.name,
+                  address: p.address,
+                  phone: p.phone,
+                  email: p.email ?? null,
+                  licenseNo: p.licenseNo,
+                  logoUrl: p.logoUrl ?? null,
+                  isMainBranch: Boolean(p.isMainBranch),
+                },
+              }
+            : {}),
         })
       );
   }, [me, dispatch]);

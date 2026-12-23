@@ -10,6 +10,7 @@ import {
   Trash2,
   Receipt,
   CheckCircle2,
+  Crown,
   Pill,
   Printer,
   X,
@@ -739,6 +740,12 @@ export const POSPage: React.FC = () => {
               <span className="font-mono text-[11px] px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">
                 {selectedCustomer.customerCode || 'Registered Patient'}
               </span>
+              {(selectedCustomer.appMember || Boolean(member)) && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-black tracking-wide shadow-2xs">
+                  <Crown className="h-3 w-3" />
+                  Member{member ? ` · ${member.points.toLocaleString('en-IN')} pts` : ''}
+                </span>
+              )}
               {selectedCustomer.address && (
                 <span className="text-slate-500 truncate max-w-sm">• {selectedCustomer.address}</span>
               )}
@@ -1143,14 +1150,9 @@ export const POSPage: React.FC = () => {
                             >
                               <Minus className="h-3 w-3" />
                             </button>
-                            <input
-                              type="number"
-                              min={1}
+                            <QtyInput
                               value={item.quantity}
-                              onChange={(e) =>
-                                handleUpdateQuantity(idx, parseInt(e.target.value, 10) || 1)
-                              }
-                              className="w-12 h-full text-center text-xs font-bold font-mono focus:outline-hidden"
+                              onCommit={(qty) => handleUpdateQuantity(idx, qty)}
                             />
                             <button
                               type="button"
@@ -1444,6 +1446,43 @@ export const POSPage: React.FC = () => {
         </div>
       </form>
     </div>
+  );
+};
+
+/** Quantity input that starts at 1, lets staff backspace/clear it freely, and hides browser spinners */
+const QtyInput: React.FC<{ value: number; onCommit: (qty: number) => void }> = ({ value, onCommit }) => {
+  const [draft, setDraft] = useState(String(value));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setDraft(String(value));
+  }, [value, focused]);
+
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      pattern="[0-9]*"
+      value={focused ? draft : String(value)}
+      onFocus={(e) => {
+        setFocused(true);
+        setDraft(String(value));
+        e.target.select();
+      }}
+      onChange={(e) => {
+        const clean = e.target.value.replace(/\D/g, '');
+        setDraft(clean);
+        const n = parseInt(clean, 10);
+        if (clean !== '' && n >= 1) onCommit(n);
+      }}
+      onBlur={() => {
+        setFocused(false);
+        const n = parseInt(draft, 10);
+        if (!draft || !(n >= 1)) setDraft(String(value));
+      }}
+      aria-label="Quantity"
+      className="w-12 h-full text-center text-xs font-bold font-mono focus:outline-hidden focus:bg-emerald-50/50"
+    />
   );
 };
 
