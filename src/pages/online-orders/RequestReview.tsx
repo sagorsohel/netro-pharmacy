@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Crown,
   Eye,
   FileImage,
   ListChecks,
@@ -27,7 +28,8 @@ import {
   type OnlineOrder,
   type RequestedItem,
 } from '../../store/api/onlineOrderApi';
-import { BillEditor, billedCount, lineProblems, lineTotal, linesFromItems, linesToPayload, tk, UNIT_BN, type BillLine } from './BillEditor';
+import { BillEditor, billedCount, lineProblems, lineTotal, linesFromItems, linesToPayload, memberDiscountOf, tk, UNIT_BN, type BillLine } from './BillEditor';
+import { scheduleText } from './ScheduleEditor';
 import { RxGallery } from './RxGallery';
 
 type Msg = { ok: boolean; text: string } | null;
@@ -164,6 +166,13 @@ export const RequestReview: React.FC<{ order: OnlineOrder }> = ({ order: o }) =>
   const [msg, setMsg] = useState<Msg>(null);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [callNote, setCallNote] = useState('');
+  // points the member asked to use, on the phone
+  const [usePoints, setUsePoints] = useState(0);
+  const offer = o.status === 'priced' ? o.membership?.offer || null : null;
+  const maxPoints = offer?.maxPoints || 0;
+  const points = Math.min(usePoints, maxPoints);
+  const pointsOff = offer && offer.step > 0 ? (points / offer.step) * offer.stepAmount : 0;
+  const memberRule = o.membership?.rule || null;
   const [, tick] = useState(0);
 
   // keep the editor in step with the server while the user hasn't changed anything
@@ -177,6 +186,7 @@ export const RequestReview: React.FC<{ order: OnlineOrder }> = ({ order: o }) =>
     setMsg(null);
     setRejectOpen(false);
     setCallNote('');
+    setUsePoints(0);
     setLines(linesFromItems(o.items || []));
   }, [o.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -247,7 +257,7 @@ export const RequestReview: React.FC<{ order: OnlineOrder }> = ({ order: o }) =>
   const confirmNow = async () => {
     setMsg(null);
     try {
-      const r = await setStatus({ id: o.id, status: 'confirmed' }).unwrap();
+      const r = await setStatus({ id: o.id, status: 'confirmed', ...(points ? { usePoints: points } : {}) }).unwrap();
       setEditing(false);
       setMsg({ ok: true, text: r.message });
     } catch (e) {
@@ -257,7 +267,7 @@ export const RequestReview: React.FC<{ order: OnlineOrder }> = ({ order: o }) =>
   const call = async (outcome: CallOutcome, note?: string) => {
     setMsg(null);
     try {
-      const r = await logCall({ id: o.id, outcome, note: note || undefined }).unwrap();
+      const r = await logCall({ id: o.id, outcome, note: note || undefined, ...(outcome === 'confirmed' && points ? { usePoints: points } : {}) }).unwrap();
       setMsg({ ok: true, text: r.message });
       setRejectOpen(false);
       setCallNote('');
@@ -305,6 +315,15 @@ export const RequestReview: React.FC<{ order: OnlineOrder }> = ({ order: o }) =>
         </span>
       </div>
 
+      {o.membership?.isMember && (
+        <div className="px-3 py-2 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 font-bold">
+            <Crown className="h-4 w-4" /> Member{memberRule && memberRule.discountPercent > 0 ? ` · up to ${memberRule.discountPercent}% discount` : ''}
+          </span>
+          <span className="font-mono font-bold">{(o.member?.pointsBalance || 0).toLocaleString('en-IN')} points</span>
+        </div>
+      )}
+
       <PhoneCard phone={o.phone} name={o.customerName} calls={o.callAttempts} lastOutcome={o.lastCallOutcome} lastAt={o.lastCallAt} />
 
       <RequestSource order={o} />
@@ -331,7 +350,7 @@ export const RequestReview: React.FC<{ order: OnlineOrder }> = ({ order: o }) =>
         )}
         {other && showEditor && <p className="text-[10.5px] text-amber-700">{other.name} is also on this order. Saving takes it over.</p>}
         {showEditor ? (
-          <BillEditor lines={lines} onChange={change} requested={o.requestedItems || []} deliveryCharge={o.deliveryCharge} disabled={busy} />
+          <BillEditor lines={lines} onChange={change} requested={o.requestedItems || []} deliveryCharge={o.deliveryCharge} memberRule={memberRule} disabled={busy} />
         ) : (
           <BillView order={o} />
         )}
@@ -366,7 +385,7 @@ export const RequestReview: React.FC<{ order: OnlineOrder }> = ({ order: o }) =>
               className="flex-1 min-w-48 h-11 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm shadow-emerald-600/25 cursor-pointer disabled:opacity-50"
             >
               {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-              দাম পাঠান{billed ? ` · ${tk(lines.reduce((a, l) => a + lineTotal(l), 0) + Number(o.deliveryCharge || 0))}` : ''}
+              দাম পাঠান{billed ? ` · ${tk(lines.reduce((a, l) => a + lineTotal(l), 0) - memberDiscountOf(lines, memberRule) + Number(o.deliveryCharge || 0))}` : ''}
             </button>
           )}
         </div>
@@ -375,9 +394,28 @@ export const RequestReview: React.FC<{ order: OnlineOrder }> = ({ order: o }) =>
 
       {o.status === 'priced' && !dirty && !showEditor && (
         <div className="space-y-3">
+          {offer && maxPoints > 0 && (
+            <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-amber-900">
+                <b>Use points?</b> Ask the customer first. They have {offer.balance.toLocaleString('en-IN')}; every {offer.step} takes {tk(offer.stepAmount)} off.
+              </span>
+              <select
+                value={points}
+                aria-label="Points to use"
+                onChange={(e) => setUsePoints(Number(e.target.value))}
+                className="h-9 rounded-xl border border-amber-300 bg-white px-2 text-xs font-bold"
+              >
+                {Array.from({ length: Math.min(200, maxPoints / offer.step) + 1 }, (_, i) => i * offer.step).map((p) => (
+                  <option key={p} value={p}>
+                    {p === 0 ? 'Use no points' : `${p} points (−${tk((p / offer.step) * offer.stepAmount)})`}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
-              <div className="text-sm font-black text-emerald-900">দাম পাঠানো হয়েছে · মোট {tk(o.total)}</div>
+              <div className="text-sm font-black text-emerald-900">দাম পাঠানো হয়েছে · মোট {tk(Number(o.total) - pointsOff)}</div>
               <div className="text-[11px] text-emerald-800/80">
                 কাস্টমার অ্যাপে কনফার্ম করতে পারেন, অথবা আপনি চাইলে এখান থেকেই সরাসরি কনফার্ম করতে পারেন।
               </div>
@@ -496,6 +534,7 @@ export const BillView: React.FC<{ order: OnlineOrder }> = ({ order: o }) => {
                   {it.lineType === 'custom' && <span className="px-1 rounded bg-amber-100 text-amber-800 text-[9px] font-black uppercase">own price</span>}
                 </div>
                 {it.generic && <div className="text-[10.5px] text-slate-400">{it.generic}</div>}
+                {it.schedule?.times?.length ? <div className="text-[10.5px] text-violet-700">⏰ {scheduleText(it.schedule)}</div> : null}
                 {it.lineType === 'custom' && Number(it.costPrice) > 0 && <div className="text-[10px] text-slate-400">cost {tk(it.costPrice || 0)} / unit</div>}
               </td>
               <td className="py-2 text-right font-mono">
@@ -523,6 +562,18 @@ export const BillView: React.FC<{ order: OnlineOrder }> = ({ order: o }) => {
           <span>Medicines</span>
           <span className="font-mono">{tk(o.subtotal)}</span>
         </div>
+        {Number(o.memberDiscount) > 0 && (
+          <div className="flex justify-between text-amber-700 font-semibold">
+            <span>Member discount</span>
+            <span className="font-mono">−{tk(o.memberDiscount || 0)}</span>
+          </div>
+        )}
+        {Number(o.pointsDiscount) > 0 && (
+          <div className="flex justify-between text-amber-700 font-semibold">
+            <span>Points used ({o.pointsUsed})</span>
+            <span className="font-mono">−{tk(o.pointsDiscount || 0)}</span>
+          </div>
+        )}
         {Number(o.deliveryCharge) > 0 && (
           <div className="flex justify-between text-slate-500">
             <span>Delivery charge</span>

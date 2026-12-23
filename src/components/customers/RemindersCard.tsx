@@ -67,6 +67,9 @@ type Form = {
   mode: 'days' | 'until' | 'always';
   days: string;
   endDate: string;
+  /** pieces per dose and pieces at home, to warn before the medicine runs out */
+  qtyPerDose: string;
+  stockQty: string;
 };
 
 const emptyForm = (): Form => ({
@@ -82,6 +85,8 @@ const emptyForm = (): Form => ({
   mode: 'days',
   days: '7',
   endDate: '',
+  qtyPerDose: '1',
+  stockQty: '',
 });
 
 const formFrom = (r: MedicineReminder): Form => {
@@ -99,6 +104,8 @@ const formFrom = (r: MedicineReminder): Form => {
     mode: r.endDate ? 'until' : 'always',
     days: r.days ? String(r.days) : '7',
     endDate: r.endDate || '',
+    qtyPerDose: r.qtyPerDose ? String(r.qtyPerDose) : '',
+    stockQty: r.stock ? String(r.stock.left) : '',
   };
 };
 
@@ -154,7 +161,7 @@ export const RemindersCard: React.FC<{ customerId: string; name: string; canEdit
               {isLoading
                 ? 'Loading…'
                 : !data?.hasApp
-                  ? "This customer doesn't use the app yet — give app membership first."
+                  ? "This customer doesn't use the app yet — make them a member first."
                   : `The app rings an alarm at each time with the medicine details. ${running.length} running.`}
             </div>
           </div>
@@ -221,6 +228,12 @@ export const RemindersCard: React.FC<{ customerId: string; name: string; canEdit
                     {nice(r.startDate)} → {r.endDate ? `${nice(r.endDate)} (${r.days} days)` : 'no end date'}
                   </span>
                 </div>
+                {r.stock && r.state !== 'finished' && (
+                  <div className={`text-[11px] mt-0.5 font-semibold ${!r.stock.enough && (r.stock.daysLeft ?? 99) <= 3 ? 'text-rose-600' : 'text-slate-500'}`}>
+                    {r.stock.left} pcs left at home
+                    {r.stock.enough ? ' · enough for the course' : r.stock.runsOutOn ? ` · runs out ${nice(r.stock.runsOutOn)}` : ''}
+                  </div>
+                )}
                 {r.note && <div className="text-[11px] text-slate-500 italic mt-0.5">“{r.note}”</div>}
               </div>
               {canEdit && (
@@ -376,6 +389,9 @@ const ReminderModal: React.FC<{
       times: form.times,
       meal: form.meal || null,
       note: form.note.trim() || null,
+      qtyPerDose: form.qtyPerDose.trim() ? Number(form.qtyPerDose) : null,
+      // only when changed: an untouched number keeps counting down by itself
+      ...(form.stockQty !== (reminder?.stock ? String(reminder.stock.left) : '') ? { stockQty: form.stockQty.trim() ? Number(form.stockQty) : null } : {}),
       startDate: form.startDate,
       ...(form.mode === 'days' ? { days: Number(form.days) || 1 } : form.mode === 'until' ? { endDate: form.endDate || null } : { endDate: null }),
     };
@@ -470,6 +486,19 @@ const ReminderModal: React.FC<{
                 ))}
               </datalist>
             </div>
+          </div>
+
+          {/* stock at home */}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="font-bold text-slate-700">Pieces per dose</label>
+              <input type="number" min={0} step="0.5" value={form.qtyPerDose} onChange={(e) => set('qtyPerDose', e.target.value)} placeholder="1" className={`${input} mt-1.5`} />
+            </div>
+            <div>
+              <label className="font-bold text-slate-700">Pieces at home now</label>
+              <input type="number" min={0} value={form.stockQty} onChange={(e) => set('stockQty', e.target.value)} placeholder="Not counted" className={`${input} mt-1.5`} />
+            </div>
+            <p className="col-span-2 -mt-1 text-[10.5px] text-slate-500">The app tells the customer a few days before the medicine runs out. New purchases are added by themselves.</p>
           </div>
 
           {/* times */}

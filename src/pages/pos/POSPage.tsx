@@ -29,6 +29,8 @@ import {
   useCreatePharmacyCustomerMutation,
   type PharmacyCustomer,
 } from '../../store/api/customerApi';
+import { useQuoteMembershipQuery, type QuoteRequest } from '../../store/api/membershipApi';
+import { MemberBillPanel } from './MemberBillPanel';
 import { useAppSelector } from '../../store/hooks';
 import { printPharmacySlip, getReceiptPaper, setReceiptPaper, type ReceiptPaper } from '../../utils/printPharmacySlip';
 import { useGetSellersQuery, roleLabel } from '../../store/api/sellerApi';
@@ -125,6 +127,9 @@ export const POSPage: React.FC = () => {
 
   // Intake Mode: 'existing' vs 'new'
   const [intakeMode, setIntakeMode] = useState<'existing' | 'new'>('existing');
+
+  // points the member wants to use on this bill
+  const [redeemPoints, setRedeemPoints] = useState(0);
 
   // Selected Customer State
   const [selectedCustomer, setSelectedCustomer] = useState<PharmacyCustomer | null>(null);
@@ -404,8 +409,51 @@ export const POSPage: React.FC = () => {
   const invoiceDiscount = Math.min(requestedInvoiceDiscount, maxInvoiceDiscount);
   const invoiceDiscountCut = requestedInvoiceDiscount > maxInvoiceDiscount + 0.001;
 
-  const totalDiscount = lineDiscountsTotal + invoiceDiscount;
-  const grandTotal = Math.max(0, grossSubtotal - totalDiscount);
+  // the staff's own discount (lines + bill). A member's discount does not add to it: the bigger one counts.
+  const manualDiscount = lineDiscountsTotal + invoiceDiscount;
+
+  // Member discount and points are worked out by the server, for the picked customer or the phone typed for a new one
+  const quotePhone = !selectedCustomer && newPhoneDigits.length >= 11 ? newPhoneDigits : '';
+  const quoteKey = useMemo(() => {
+    if (!cartItems.length || (!selectedCustomer && !quotePhone)) return '';
+    const body: QuoteRequest = {
+      ...(selectedCustomer ? { customerId: selectedCustomer.id } : { phone: quotePhone }),
+      items: cartItems.map((i) => ({
+        medicineId: i.medicineId,
+        quantity: i.quantity,
+        unitPrice: i.unitPrice,
+        unitType: i.unitType,
+        piecePerPacket: i.piecePerPacket,
+        piecesDeducted: i.unitType === 'strip' ? i.quantity * i.piecePerPacket : i.quantity,
+      })),
+      manualDiscount: Number(manualDiscount.toFixed(2)),
+      redeemPoints,
+    };
+    return JSON.stringify(body);
+  }, [cartItems, selectedCustomer, quotePhone, manualDiscount, redeemPoints]);
+  const [sentKey, setSentKey] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setSentKey(quoteKey), 250);
+    return () => clearTimeout(t);
+  }, [quoteKey]);
+  const quoteArgs = useMemo(() => (sentKey ? (JSON.parse(sentKey) as QuoteRequest) : skipToken), [sentKey]);
+  const {
+    currentData: quoteData,
+    isFetching: quoteFetching,
+    error: quoteError,
+    refetch: refetchQuote,
+  } = useQuoteMembershipQuery(quoteArgs);
+  const quoteWaiting = quoteKey !== '' && (quoteKey !== sentKey || quoteFetching);
+  const quote = quoteKey !== '' && !quoteWaiting && !quoteError ? quoteData : undefined;
+  const member = quote?.isMember ? quote : undefined;
+  // points no longer fit the bill (a line was removed, or they were spent elsewhere): start again from 0
+  useEffect(() => {
+    if (quoteError && 'status' in quoteError && quoteError.status === 400 && redeemPoints > 0) setRedeemPoints(0);
+  }, [quoteError, redeemPoints]);
+  useEffect(() => setRedeemPoints(0), [selectedCustomer?.id, quotePhone]);
+
+  const totalDiscount = member ? member.discount + member.pointsDiscount : manualDiscount;
+  const grandTotal = member ? member.total : Math.max(0, grossSubtotal - manualDiscount);
 
   const parsedPaid =
     paidAmount === '' ? grandTotal : parseFloat(String(paidAmount)) || 0;
@@ -448,6 +496,15 @@ export const POSPage: React.FC = () => {
       return;
     }
 
+    if (quoteWaiting) {
+      setErrorBanner('Checking the member discount. Please press again in a moment.');
+      return;
+    }
+    if (quoteError) {
+      setErrorBanner('Could not check the member discount. Press "Try again" in the member box, or remove the customer to sell without it.');
+      return;
+    }
+
     // a due (বাকি) must belong to a known customer, so it can be collected later
     if (dueAmount > 0.009 && !selectedCustomer && !(customerPhone.trim() && customerName.trim())) {
       setErrorBanner('To keep a due (বাকি), pick the customer or add their name and phone (New Patient).');
@@ -484,11 +541,13 @@ export const POSPage: React.FC = () => {
         customerName: finalCustomerName,
         phone: finalPhone,
         memberId: selectedCustomer?.customerCode || undefined,
-        isMember: Boolean(selectedCustomer),
+        isMember: Boolean(member),
+        ...(member ? { applyMembership: true, redeemPoints: member.pointsUsed } : {}),
         hasPrescription,
         subtotal: grossSubtotal.toFixed(2),
-        discountAmount: totalDiscount.toFixed(2),
-        discountPercentage: (grossSubtotal > 0 ? (totalDiscount / grossSubtotal) * 100 : 0).toFixed(1),
+        // for a member the server adds the member discount and points itself
+        discountAmount: manualDiscount.toFixed(2),
+        discountPercentage: (grossSubtotal > 0 ? (manualDiscount / grossSubtotal) * 100 : 0).toFixed(1),
         grandTotal: grandTotal.toFixed(2),
         status: dueAmount <= 0 ? 'Paid' : 'Partial',
         paidAmount: Math.min(grandTotal, Math.max(0, parsedPaid)).toFixed(2),
@@ -497,7 +556,7 @@ export const POSPage: React.FC = () => {
         whatsappSent,
         smsSent: false,
         paymentMethod,
-        discountNote: totalDiscount > 0 && discountNote.trim() ? discountNote.trim() : undefined,
+        discountNote: manualDiscount > 0 && discountNote.trim() ? discountNote.trim() : undefined,
         cashReceived: cashNum !== null ? cashNum.toFixed(2) : undefined,
         sellerId: sellerId || undefined,
         items: cartItems.map((item) => ({
@@ -526,6 +585,7 @@ export const POSPage: React.FC = () => {
         });
         setCartItems([]);
         setDiscountVal(0);
+        setRedeemPoints(0);
         setPaidAmount('');
         setDiscountNote('');
         setCashGiven('');
@@ -535,6 +595,8 @@ export const POSPage: React.FC = () => {
       }
     } catch (err: any) {
       console.error('POS Checkout error:', err);
+      // the rules or the points changed meanwhile: get the new total
+      if (quoteKey && (err?.status === 409 || err?.status === 400)) refetchQuote();
       setErrorBanner(
         err?.data?.message || err?.data?.error || 'Failed to complete pharmacy billing.'
       );
@@ -1195,7 +1257,7 @@ export const POSPage: React.FC = () => {
                     : `Max bill discount ৳${maxInvoiceDiscount.toFixed(2)}`}
                 </div>
               )}
-              {(totalDiscount > 0 || discountVal > 0) && (
+              {(manualDiscount > 0 || discountVal > 0) && (
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] font-medium text-amber-700 shrink-0 w-[70px]">Note for dis</span>
                   <div className="relative flex-1">
@@ -1245,17 +1307,27 @@ export const POSPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Middle: bill summary */}
-            <div className="lg:col-span-4 rounded-xl bg-slate-950 text-white p-3 flex flex-col justify-between gap-2">
+            {/* Middle: member discount + points, bill summary */}
+            <div className="lg:col-span-4 flex flex-col gap-1.5">
+              {quoteKey !== '' && (
+                <MemberBillPanel quote={member} waiting={quoteWaiting} failed={Boolean(quoteError)} onRetry={refetchQuote} points={redeemPoints} onPoints={setRedeemPoints} />
+              )}
+            <div className="flex-1 rounded-xl bg-slate-950 text-white p-3 flex flex-col justify-between gap-2">
               <div className="space-y-0.5 text-[11px] font-mono">
                 <div className="flex justify-between text-slate-400">
                   <span>Subtotal</span>
                   <span>৳{grossSubtotal.toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between text-slate-400">
-                  <span>Discount</span>
-                  <span className={totalDiscount > 0 ? 'text-amber-300' : ''}>− ৳{totalDiscount.toFixed(2)}</span>
+                  <span>{member?.memberApplied ? 'Member discount' : 'Discount'}</span>
+                  <span className={totalDiscount > 0 ? 'text-amber-300' : ''}>− ৳{(member ? member.discount : manualDiscount).toFixed(2)}</span>
                 </div>
+                {member && member.pointsDiscount > 0 && (
+                  <div className="flex justify-between text-slate-400">
+                    <span>Points ({member.pointsUsed})</span>
+                    <span className="text-amber-300">− ৳{member.pointsDiscount.toFixed(2)}</span>
+                  </div>
+                )}
                 {dueAmount > 0.009 && (
                   <div className="flex justify-between text-rose-300">
                     <span>Due (বাকি)</span>
@@ -1269,6 +1341,7 @@ export const POSPage: React.FC = () => {
                   ৳{grandTotal.toLocaleString(undefined, { maximumFractionDigits: 2 })}
                 </span>
               </div>
+            </div>
             </div>
 
             {/* Right: paid now, cash given, change, complete */}

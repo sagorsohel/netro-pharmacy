@@ -3,10 +3,13 @@ import { Ban, CheckCircle2, Loader2, PackageX, PenLine, Plus, Search, Trash2, Un
 import {
   useSearchOrderMedicinesQuery,
   type BillLinePayload,
+  type LineSchedule,
   type OnlineOrderItem,
   type OrderMedicineHit,
   type RequestedItem,
 } from '../../store/api/onlineOrderApi';
+import { memberDiscountPreview, type MembershipRule } from '../../store/api/membershipApi';
+import { ScheduleEditor } from './ScheduleEditor';
 
 /**
  * Bill of a prescription order (web panel).
@@ -37,6 +40,10 @@ export interface BillLine {
   unitPrice: string;
   costPrice: string;
   note: string;
+  /** highest member discount % of this medicine (null = no limit) */
+  maxPercent: number | null;
+  /** when to take it (null = not written) */
+  schedule: LineSchedule | null;
 }
 
 let seq = 0;
@@ -65,6 +72,8 @@ const blank = (patch: Partial<BillLine>): BillLine => ({
   unitPrice: '',
   costPrice: '',
   note: '',
+  maxPercent: null,
+  schedule: null,
   ...patch,
 });
 
@@ -90,6 +99,8 @@ export const linesFromItems = (items: OnlineOrderItem[] = []): BillLine[] =>
       unitPrice: type === 'custom' ? String(i.unitPrice ?? '') : '',
       costPrice: i.costPrice !== undefined && i.costPrice !== null && num(i.costPrice) > 0 ? String(i.costPrice) : '',
       note: i.note || '',
+      maxPercent: i.maxDiscountPercent === null || i.maxDiscountPercent === undefined ? null : num(i.maxDiscountPercent),
+      schedule: i.schedule || null,
     });
   });
 
@@ -117,6 +128,7 @@ export const linesToPayload = (lines: BillLine[]): BillLinePayload[] =>
           unitType: l.unitType,
           quantity: num(l.quantity),
           ...(l.costPrice === '' ? {} : { costPrice: num(l.costPrice) }),
+          ...(l.schedule?.times.length ? { schedule: l.schedule } : {}),
         }
       : l.type === 'custom'
         ? {
@@ -126,14 +138,25 @@ export const linesToPayload = (lines: BillLine[]): BillLinePayload[] =>
             unitLabel: l.unitLabel.trim() || 'Piece',
             unitPrice: num(l.unitPrice),
             ...(l.costPrice === '' ? {} : { costPrice: num(l.costPrice) }),
+            ...(l.schedule?.times.length ? { schedule: l.schedule } : {}),
           }
         : { unavailable: true as const, name: l.name.trim(), quantity: num(l.quantity) || null, ...(l.note.trim() ? { note: l.note.trim() } : {}) },
   );
+
+/** member discount on the bill being written (the server works it out again on save) */
+export const memberDiscountOf = (lines: BillLine[], rule?: MembershipRule | null) =>
+  rule
+    ? memberDiscountPreview(
+        lines.filter((l) => lineTotal(l) > 0).map((l) => ({ gross: Number(lineTotal(l).toFixed(2)), maxPercent: l.maxPercent, cost: lineCostTotal(l) })),
+        rule
+      )
+    : 0;
 
 /** problems that stop saving (empty when fine) */
 export const lineProblems = (lines: BillLine[]) => {
   const out: string[] = [];
   lines.forEach((l, i) => {
+    if (l.type !== 'unavailable' && l.schedule && !l.schedule.times.length) out.push(`${l.name || `Line ${i + 1}`}: choose when to take it, or remove the medicine time`);
     if (l.name.trim().length < 2) out.push(`Line ${i + 1}: write the medicine name`);
     if (l.type === 'custom' && !(num(l.unitPrice) > 0)) out.push(`${l.name || `Line ${i + 1}`}: write a price`);
     if (l.type === 'stock' && l.available !== null && num(l.quantity) * (l.unitType === 'strip' ? l.perStrip : 1) > l.available) {
@@ -151,8 +174,10 @@ export const BillEditor: React.FC<{
   onChange: (lines: BillLine[]) => void;
   requested?: RequestedItem[];
   deliveryCharge?: number | string;
+  /** the customer is a member: these rules give the discount */
+  memberRule?: MembershipRule | null;
   disabled?: boolean;
-}> = ({ lines, onChange, requested = [], deliveryCharge = 0, disabled }) => {
+}> = ({ lines, onChange, requested = [], deliveryCharge = 0, memberRule, disabled }) => {
   const [query, setQueryRaw] = useState('');
   // the customer's line that started this search: its quantity / unit fill the new bill line
   const [hint, setHint] = useState<RequestedItem | null>(null);
@@ -183,7 +208,8 @@ export const BillEditor: React.FC<{
   };
   const subtotal = lines.reduce((a, l) => a + lineTotal(l), 0);
   const totalCost = lines.reduce((a, l) => a + lineCostTotal(l), 0);
-  const estProfit = subtotal - totalCost;
+  const memberDiscount = memberDiscountOf(lines, memberRule);
+  const estProfit = subtotal - memberDiscount - totalCost;
   const billed = new Set(lines.map((l) => l.name.trim().toLowerCase()));
   const lookFor = (r: RequestedItem) => {
     setQueryRaw(r.name);
@@ -395,6 +421,7 @@ export const BillEditor: React.FC<{
                   </span>
                 </div>
               )}
+              {l.type !== 'unavailable' && <ScheduleEditor value={l.schedule} disabled={disabled} onChange={(schedule) => set(l.key, { schedule })} />}
               {l.type === 'stock' && l.available !== null && (
                 <div
                   className={`text-[10.5px] ${
@@ -414,6 +441,15 @@ export const BillEditor: React.FC<{
           <span>Medicines ({billedCount(lines)} on the bill)</span>
           <span className="font-mono">{tk(subtotal)}</span>
         </div>
+        {memberDiscount > 0 && (
+          <div className="flex justify-between text-amber-700 font-semibold">
+            <span>Member discount</span>
+            <span className="font-mono">−{tk(memberDiscount)}</span>
+          </div>
+        )}
+        {memberRule && memberRule.discountPercent > 0 && subtotal > 0 && subtotal < memberRule.minOrderAmount && (
+          <div className="text-[10.5px] text-amber-700">Member discount starts at {tk(memberRule.minOrderAmount)}.</div>
+        )}
         {num(deliveryCharge) > 0 && (
           <div className="flex justify-between text-slate-500">
             <span>Delivery charge</span>
@@ -422,7 +458,7 @@ export const BillEditor: React.FC<{
         )}
         <div className="flex justify-between items-center pt-1 border-t border-slate-200">
           <span className="font-bold">Customer pays</span>
-          <span className="font-mono font-black text-base text-emerald-700">{tk(subtotal + num(deliveryCharge))}</span>
+          <span className="font-mono font-black text-base text-emerald-700">{tk(subtotal - memberDiscount + num(deliveryCharge))}</span>
         </div>
         {subtotal > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 mt-1 border-t border-dashed border-slate-200 text-[11px]">
@@ -474,6 +510,7 @@ const MedicineSearch: React.FC<{
       stripCost: m.stripCost || (m.pieceCost || 0) * Math.max(1, m.perStrip || 1),
       costPrice: m.pieceCost && m.pieceCost > 0 ? String(Number(m.pieceCost.toFixed(2))) : '',
       available: m.available,
+      maxPercent: m.maxDiscountPercent ?? null,
       unitType: 'piece',
     });
   const name = query.trim();

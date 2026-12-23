@@ -664,6 +664,18 @@ const OrderDetail: React.FC<{ id: string }> = ({ id }) => {
             <span>Medicines</span>
             <span className="font-mono">{tk(o.subtotal)}</span>
           </div>
+          {Number(o.memberDiscount) > 0 && (
+            <div className="flex justify-between text-amber-700 font-semibold">
+              <span>Member discount</span>
+              <span className="font-mono">−{tk(o.memberDiscount || 0)}</span>
+            </div>
+          )}
+          {Number(o.pointsDiscount) > 0 && (
+            <div className="flex justify-between text-amber-700 font-semibold">
+              <span>Points used ({o.pointsUsed})</span>
+              <span className="font-mono">−{tk(o.pointsDiscount || 0)}</span>
+            </div>
+          )}
           {Number(o.deliveryCharge) > 0 && (
             <div className="flex justify-between text-slate-500">
               <span>Delivery charge</span>
@@ -733,7 +745,7 @@ const OrderDetail: React.FC<{ id: string }> = ({ id }) => {
         {next.includes('completed') && (
           <p className="text-[10.5px] text-slate-500">
             "Mark delivered" adds a sale of {tk(o.total)} to the sales history
-            {Number(o.deliveryCharge) > 0 ? ` (medicines ${tk(o.subtotal)} + delivery ${tk(o.deliveryCharge)})` : ''}.
+            {Number(o.deliveryCharge) > 0 ? ` (medicines ${tk(Number(o.total) - Number(o.deliveryCharge))} + delivery ${tk(o.deliveryCharge)})` : ''}.
           </p>
         )}
 

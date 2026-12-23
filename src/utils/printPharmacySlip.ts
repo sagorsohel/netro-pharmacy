@@ -22,6 +22,11 @@ export interface PrintPharmacyInvoiceData {
   discountNote?: string | null;
   cashReceived?: number | string | null;
   changeAmount?: number | string | null;
+  memberDiscount?: number | string | null;
+  pointsUsed?: number | null;
+  pointsDiscount?: number | string | null;
+  pointsEarned?: number | null;
+  pointsPending?: number | null;
   items: Array<{
     name: string;
     generic?: string;
@@ -43,6 +48,20 @@ export interface PharmacyInfo {
   phone?: string;
   email?: string | null;
 }
+
+/** the discounts of a bill, one row each: member or staff discount, then points */
+export const billDiscounts = (
+  inv: Pick<PrintPharmacyInvoiceData, 'discountAmount' | 'memberDiscount' | 'pointsUsed' | 'pointsDiscount'>
+): { label: string; amount: number }[] => {
+  const all = Number(inv.discountAmount) || 0;
+  const points = Number(inv.pointsDiscount) || 0;
+  const member = Number(inv.memberDiscount) || 0;
+  return [
+    { label: 'Member discount', amount: member },
+    { label: 'Discount', amount: Number((all - points - member).toFixed(2)) },
+    { label: `Points used (${inv.pointsUsed || 0})`, amount: points },
+  ].filter((d) => d.amount > 0.004);
+};
 
 /** Full-page (A4) cash memo, kept for office copies */
 export const printPharmacyA4Slip = (
@@ -79,7 +98,6 @@ export const printPharmacyA4Slip = (
 
   const grandTotalNum = parseFloat(String(invoice.grandTotal || 0));
   const subtotalNum = parseFloat(String(invoice.subtotal || grandTotalNum));
-  const discountNum = parseFloat(String(invoice.discountAmount || 0));
   const paidNum =
     invoice.paidAmount !== undefined && invoice.paidAmount !== ''
       ? parseFloat(String(invoice.paidAmount))
@@ -459,12 +477,14 @@ export const printPharmacyA4Slip = (
               <span style="font-weight: 700; color: #1e293b; font-family: monospace;">৳${subtotalNum.toFixed(2)}</span>
             </div>
             ${
-              discountNum > 0
-                ? `<div class="ledger-row" style="color: #008A3D; font-weight: 600;">
-                     <span>Special Pharmacy Discount:</span>
-                     <span style="font-family: monospace;">-৳${discountNum.toFixed(2)}</span>
+              billDiscounts(invoice)
+                .map(
+                  (d) => `<div class="ledger-row" style="color: #008A3D; font-weight: 600;">
+                     <span>${d.label === 'Discount' ? 'Special Pharmacy Discount' : d.label}:</span>
+                     <span style="font-family: monospace;">-৳${d.amount.toFixed(2)}</span>
                    </div>`
-                : ''
+                )
+                .join('')
             }
             <div class="ledger-row grand-total-row">
               <span>Grand Total:</span>

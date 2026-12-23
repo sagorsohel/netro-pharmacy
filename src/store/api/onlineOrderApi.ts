@@ -1,4 +1,5 @@
 import { baseApi } from './baseApi';
+import type { MembershipRule } from './membershipApi';
 
 /** Orders placed in the Netro Pharmacy customer app. They go to the main branch. */
 export type OnlineOrderStatus = 'pending' | 'priced' | 'confirmed' | 'packed' | 'out_for_delivery' | 'ready_for_pickup' | 'completed' | 'cancelled';
@@ -19,6 +20,31 @@ export interface OnlineOrderItem {
   unitLabel?: string;
   costPrice?: number;
   note?: string | null;
+  maxDiscountPercent?: number | null;
+  /** part of the member discount on this line */
+  memberDiscount?: number;
+  memberDiscountPercent?: number;
+  schedule?: LineSchedule | null;
+}
+
+/** how to take the medicine: becomes a reminder in the customer's app when the order is delivered */
+export interface LineSchedule {
+  times: string[];
+  qtyPerDose?: number | null;
+  meal?: 'before' | 'after' | 'with' | 'empty' | null;
+  /** taken every day without an end */
+  regular?: boolean;
+  days?: number | null;
+}
+
+/** points a member can use on a priced order */
+export interface PointsOffer {
+  balance: number;
+  step: number;
+  stepAmount: number;
+  maxPoints: number;
+  maxDiscount: number;
+  willEarn: number;
 }
 
 /** what the customer typed in the app */
@@ -58,12 +84,13 @@ export interface OrderMedicineHit {
   stripCost?: number;
   available: number;
   lowStock: boolean;
+  maxDiscountPercent?: number | null;
 }
 
 /** one line sent to PUT /online-orders/:id/items */
 export type BillLinePayload =
-  | { medicineId: string; unitType: 'piece' | 'strip'; quantity: number; costPrice?: number }
-  | { custom: true; name: string; quantity: number; unitLabel?: string; unitPrice: number; costPrice?: number }
+  | { medicineId: string; unitType: 'piece' | 'strip'; quantity: number; costPrice?: number; schedule?: LineSchedule }
+  | { custom: true; name: string; quantity: number; unitLabel?: string; unitPrice: number; costPrice?: number; schedule?: LineSchedule }
   | { unavailable: true; name: string; quantity?: number | null; note?: string };
 
 export type CallOutcome = 'confirmed' | 'no_answer' | 'call_later' | 'rejected';
@@ -92,6 +119,10 @@ export interface OnlineOrder {
   items: OnlineOrderItem[];
   subtotal: string;
   deliveryCharge: string;
+  memberDiscount?: string | null;
+  pointsUsed?: number | null;
+  pointsDiscount?: string | null;
+  pointsEarned?: number | null;
   total: string;
   paymentMethod: string;
   invoiceId?: string | null;
@@ -110,7 +141,8 @@ export interface OnlineOrder {
   timeline: OnlineOrderEvent[];
   createdAt: string;
   updatedAt: string;
-  member?: { id: string; memberCode: string; name: string; phone: string } | null;
+  member?: { id: string; memberCode: string; name: string; phone: string; isMember?: boolean; pointsBalance?: number } | null;
+  membership?: { isMember: boolean; rule: MembershipRule | null; offer: PointsOffer | null };
   nextStatuses?: OnlineOrderStatus[];
   /** cart = old catalog order, request = prescription / typed list */
   orderType?: 'cart' | 'request';
@@ -301,9 +333,9 @@ export const onlineOrderApi = baseApi.injectEndpoints({
       transformResponse: (res: { data: OnlineOrderSummary }) => res.data,
       providesTags: ['OnlineOrders'],
     }),
-    updateOnlineOrderStatus: builder.mutation<{ message: string; data: OnlineOrder }, { id: string; status: OnlineOrderStatus; reason?: string }>({
+    updateOnlineOrderStatus: builder.mutation<{ message: string; data: OnlineOrder }, { id: string; status: OnlineOrderStatus; reason?: string; usePoints?: number }>({
       query: ({ id, ...body }) => ({ url: `/online-orders/${id}/status`, method: 'PATCH', body }),
-      invalidatesTags: ['OnlineOrders', 'Medicines', 'Invoices', 'Stats', 'Customers'],
+      invalidatesTags: ['OnlineOrders', 'Medicines', 'Invoices', 'Stats', 'Customers', 'Membership', 'Reminders'],
     }),
     claimOnlineOrder: builder.mutation<{ message: string; data: { reviewing: OrderClaim | null } }, { id: string; force?: boolean }>({
       query: ({ id, force }) => ({ url: `/online-orders/${id}/claim`, method: 'POST', body: { force: !!force } }),
@@ -317,9 +349,9 @@ export const onlineOrderApi = baseApi.injectEndpoints({
       query: ({ id, ...body }) => ({ url: `/online-orders/${id}/items`, method: 'PUT', body }),
       invalidatesTags: ['OnlineOrders'],
     }),
-    logOnlineOrderCall: builder.mutation<{ message: string; data: OnlineOrder }, { id: string; outcome: CallOutcome; note?: string }>({
+    logOnlineOrderCall: builder.mutation<{ message: string; data: OnlineOrder }, { id: string; outcome: CallOutcome; note?: string; usePoints?: number }>({
       query: ({ id, ...body }) => ({ url: `/online-orders/${id}/call`, method: 'POST', body }),
-      invalidatesTags: ['OnlineOrders', 'Medicines', 'Stats'],
+      invalidatesTags: ['OnlineOrders', 'Medicines', 'Stats', 'Membership'],
     }),
     searchOrderMedicines: builder.query<OrderMedicineHit[], string>({
       query: (q) => ({ url: '/online-orders/medicine-search', params: { q } }),

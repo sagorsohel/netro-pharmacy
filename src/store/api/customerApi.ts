@@ -147,7 +147,17 @@ export interface CreateCustomerPayload {
 /** App membership of a customer */
 export interface MembershipInfo {
   customerId: string;
+  /** member: gets the discount and points */
   appMember: boolean;
+  /** has an app account (a member always has one; others made it themselves) */
+  hasAccount: boolean;
+  accountId: string | null;
+  points: number;
+  pointsWorth: number;
+  photoUrl: string | null;
+  age: number | null;
+  bloodGroup: string | null;
+  address: string | null;
   memberCode: string | null;
   passwordSet: boolean;
   memberSince: string | null;
@@ -172,6 +182,11 @@ export interface MedicineReminder {
   days?: number | null;
   isActive: boolean;
   state: 'running' | 'upcoming' | 'finished' | 'paused';
+  /** pharmacy = set here, order = made from a delivered order, customer = added in the app */
+  source?: string;
+  qtyPerDose?: number | null;
+  /** pieces left at home (null = not counted) */
+  stock?: { left: number; runsOutOn: string | null; daysLeft: number | null; enough: boolean } | null;
   createdByName?: string | null;
   updatedAt?: string;
 }
@@ -192,6 +207,8 @@ export interface ReminderInput {
   endDate?: string | null;
   days?: number | null;
   isActive?: boolean;
+  qtyPerDose?: number | null;
+  stockQty?: number | null;
 }
 
 export const customerApi = baseApi.injectEndpoints({

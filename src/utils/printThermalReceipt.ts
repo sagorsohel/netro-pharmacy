@@ -1,5 +1,5 @@
 import logoUrl from '../assets/logo.png';
-import type { PrintPharmacyInvoiceData, PharmacyInfo } from './printPharmacySlip';
+import { billDiscounts, type PrintPharmacyInvoiceData, type PharmacyInfo } from './printPharmacySlip';
 
 /**
  * Receipt for a POS / thermal printer (80mm or 58mm roll).
@@ -170,7 +170,7 @@ export const printPharmacySlip = (
 
   <table class="totals">
     ${row(`Subtotal <span class="small">(${items.length} item${items.length === 1 ? '' : 's'}, ${qtyTotal} qty)</span>`, tk(subtotal))}
-    ${discount > 0.004 ? row('Discount', `-${tk(discount)}`) : ''}
+    ${billDiscounts(invoice).map((d) => row(d.label, `-${tk(d.amount)}`)).join('')}
   </table>
   ${discount > 0.004 && invoice.discountNote ? `<div class="note">Note: ${esc(invoice.discountNote)}</div>` : ''}
 
@@ -183,6 +183,8 @@ export const printPharmacySlip = (
     ${cash !== null ? row('Cash received', tk(cash)) : ''}
     ${change !== null && change > 0.004 ? row('Change returned', tk(change), 'change') : ''}
     ${due > 0.004 ? row('DUE (বাকি)', tk(due), 'due') : ''}
+    ${num(invoice.pointsEarned) > 0 ? row('Points earned', `+${invoice.pointsEarned}`) : ''}
+    ${num(invoice.pointsPending) > 0 ? row('Points after due is paid', `${invoice.pointsPending}`) : ''}
   </table>
 
   <div class="center">

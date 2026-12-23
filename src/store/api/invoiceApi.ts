@@ -47,6 +47,13 @@ export interface PharmacyInvoice {
   source?: 'pos' | 'app' | string | null;
   deliveryCharge?: string | number | null;
   onlineOrderId?: string | null;
+  /** member discount and points on this sale (both are part of discountAmount) */
+  memberDiscount?: string | number | null;
+  pointsUsed?: number | null;
+  pointsDiscount?: string | number | null;
+  pointsEarned?: number | null;
+  /** points that come when the due is paid */
+  pointsPending?: number | null;
   createdAt: string;
 }
 
@@ -76,6 +83,9 @@ export interface CreateInvoicePayload {
   customerId?: string;
   discountNote?: string;
   cashReceived?: number | string;
+  /** member bill: discountAmount is then the staff's own discount, the server adds the rest */
+  applyMembership?: boolean;
+  redeemPoints?: number;
 }
 
 export interface InvoiceListResponse {
@@ -116,7 +126,7 @@ export const invoiceApi = baseApi.injectEndpoints({
         method: 'POST',
         body,
       }),
-      invalidatesTags: ['Invoices', 'Medicines', 'Stats', 'Customers'],
+      invalidatesTags: ['Invoices', 'Medicines', 'Stats', 'Customers', 'Membership'],
     }),
   }),
   overrideExisting: true,

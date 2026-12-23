@@ -8,7 +8,7 @@ import {
   Printer,
   ShoppingCart,
 } from 'lucide-react';
-import { printPharmacySlip, printPharmacyA4Slip } from '../../utils/printPharmacySlip';
+import { billDiscounts, printPharmacySlip, printPharmacyA4Slip } from '../../utils/printPharmacySlip';
 import logoUrl from '../../assets/logo.png';
 
 export const InvoiceDetailsPage: React.FC = () => {
@@ -248,12 +248,12 @@ export const InvoiceDetailsPage: React.FC = () => {
                 <span>Subtotal Gross Amount:</span>
                 <span className="font-mono font-bold text-slate-900">৳{subtotalNum.toFixed(2)}</span>
               </div>
-              {discountNum > 0 && (
-                <div className="flex justify-between text-[#008A3D] font-semibold">
-                  <span>Discount:</span>
-                  <span className="font-mono">-৳{discountNum.toFixed(2)}</span>
+              {(invoice ? billDiscounts(invoice) : []).map((d) => (
+                <div key={d.label} className="flex justify-between text-[#008A3D] font-semibold">
+                  <span>{d.label}:</span>
+                  <span className="font-mono">-৳{d.amount.toFixed(2)}</span>
                 </div>
-              )}
+              ))}
               {discountNum > 0 && invoice?.discountNote && (
                 <div className="text-[11px] text-amber-700 italic">Discount note: {invoice.discountNote}</div>
               )}
@@ -277,6 +277,18 @@ export const InvoiceDetailsPage: React.FC = () => {
                   <span className="font-mono font-semibold text-slate-900">
                     ৳{Number(invoice.cashReceived).toFixed(2)} / ৳{Number(invoice.changeAmount || 0).toFixed(2)}
                   </span>
+                </div>
+              )}
+              {Number(invoice?.pointsEarned) > 0 && (
+                <div className="flex justify-between text-amber-700 font-semibold">
+                  <span>Points earned:</span>
+                  <span className="font-mono">+{invoice?.pointsEarned}</span>
+                </div>
+              )}
+              {Number(invoice?.pointsPending) > 0 && (
+                <div className="flex justify-between text-slate-500">
+                  <span>Points after the due is paid:</span>
+                  <span className="font-mono">{invoice?.pointsPending}</span>
                 </div>
               )}
               <div className="flex justify-between pt-1 border-t border-slate-300 font-bold">
