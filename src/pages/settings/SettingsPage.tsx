@@ -734,9 +734,17 @@ export const SettingsPage: React.FC = () => {
               {/* Branch Outlet Info Card */}
               <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-[0_4px_20px_rgba(0,0,0,0.02)] space-y-4">
                 <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
-                  <div className="h-10 w-10 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center ring-1 ring-emerald-500/20">
-                    <Store className="h-5 w-5" />
-                  </div>
+                  {pharmacy?.logoUrl ? (
+                    <img
+                      src={pharmacy.logoUrl}
+                      alt={pharmacy.name || 'Pharmacy Logo'}
+                      className="h-12 w-12 rounded-2xl object-cover border border-slate-200 bg-white shrink-0"
+                    />
+                  ) : (
+                    <div className="h-10 w-10 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center ring-1 ring-emerald-500/20 shrink-0">
+                      <Store className="h-5 w-5" />
+                    </div>
+                  )}
                   <div>
                     <h3 className="font-bold text-dark text-sm">
                       {pharmacy?.name || 'Netro Care Pharmacy'}

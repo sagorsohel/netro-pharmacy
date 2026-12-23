@@ -47,6 +47,7 @@ export interface PharmacyInfo {
   address?: string;
   phone?: string;
   email?: string | null;
+  logoUrl?: string | null;
 }
 
 /** the discounts of a bill, one row each: member or staff discount, then points */
@@ -398,7 +399,7 @@ export const printPharmacyA4Slip = (
         <div class="header">
           <div>
             <div class="brand">
-              <img src="${logoUrl}" alt="Netro Hospital Logo" class="brand-logo" />
+              <img src="${escapeSlipText(pharmacy?.logoUrl || logoUrl)}" alt="Pharmacy Logo" class="brand-logo" />
               <div>
                 <h1 class="hospital-title">${hospitalName}</h1>
                 <p class="hospital-subtitle">${subtitle}</p>

@@ -143,7 +143,7 @@ export const printPharmacySlip = (
 </head>
 <body>
   <div class="center">
-    <img class="logo" src="${new URL(logoUrl, window.location.href).href}" alt="" />
+    <img class="logo" src="${esc(new URL(pharmacy?.logoUrl || logoUrl, window.location.href).href)}" alt="" />
     <div class="shop">${esc(shopName)}</div>
     ${pharmacy?.address ? `<div class="sub">${esc(pharmacy.address)}</div>` : ''}
     ${pharmacy?.phone ? `<div class="sub">Phone: ${esc(pharmacy.phone)}</div>` : ''}

@@ -18,9 +18,17 @@ export const PharmacyHeader: React.FC = () => {
     <header className="h-16 px-5 sm:px-6 bg-white rounded-3xl border border-slate-100 shadow-[0_4px_20px_rgba(0,0,0,0.02)] flex items-center justify-between shrink-0 select-none">
       {/* Left: Pharmacy Brand & Identity */}
       <div className="flex items-center gap-3">
-        <div className="h-10 w-10 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center ring-1 ring-emerald-500/20 shrink-0">
-          <Store className="h-5 w-5" />
-        </div>
+        {pharmacy?.logoUrl ? (
+          <img
+            src={pharmacy.logoUrl}
+            alt={pharmacy.name || "Pharmacy Logo"}
+            className="h-10 w-10 rounded-2xl object-cover border border-slate-200 bg-white shrink-0"
+          />
+        ) : (
+          <div className="h-10 w-10 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center ring-1 ring-emerald-500/20 shrink-0">
+            <Store className="h-5 w-5" />
+          </div>
+        )}
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-sm font-black text-dark tracking-tight">
