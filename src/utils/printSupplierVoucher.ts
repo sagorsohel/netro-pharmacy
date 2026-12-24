@@ -104,10 +104,15 @@ export const printSupplierVoucher = (
     })
     .join('');
 
-  const hospitalName = 'Netro Adhunik Eye Hospital';
+  const hospitalName = pharmacy?.name || 'Pharmacy';
   const subtitle = 'PHARMACY SUPPLIER PURCHASE & STOCK-IN VOUCHER';
-  const outletAddress = pharmacy?.address || 'House 42, Road 11, Banani, Dhaka-1213, Bangladesh';
-  const hotline = `Hotline: ${pharmacy?.phone || '+880 9610-000999'} | Outlet #${pharmacy?.id || '1001'}`;
+  const outletAddress = pharmacy?.address || '';
+  const hotline = [
+    pharmacy?.phone ? `Hotline: ${pharmacy.phone}` : '',
+    pharmacy?.id ? `Outlet #${pharmacy.id}` : '',
+  ]
+    .filter(Boolean)
+    .join(' | ');
 
   const html = `
     <!DOCTYPE html>
@@ -157,8 +162,8 @@ export const printSupplierVoucher = (
               <div>
                 <h1 class="hospital-title">${hospitalName}</h1>
                 <div class="subtitle">${subtitle}</div>
-                <p class="address-line">${outletAddress}</p>
-                <p class="address-line">${hotline}</p>
+                ${outletAddress ? `<p class="address-line">${outletAddress}</p>` : ''}
+                ${hotline ? `<p class="address-line">${hotline}</p>` : ''}
               </div>
             </div>
             <div class="header-right">
@@ -249,7 +254,7 @@ export const printSupplierVoucher = (
             <div>
               <div class="sig-line"></div>
               <p class="sig-title">Pharmacy In-Charge / Receiver</p>
-              <p class="sig-sub">${pharmacy?.name || 'Netro Adhunik Eye Hospital Pharmacy'}</p>
+              <p class="sig-sub">${pharmacy?.name || 'Pharmacy'}</p>
             </div>
             <div>
               <div class="sig-line"></div>
@@ -259,7 +264,7 @@ export const printSupplierVoucher = (
           </div>
 
           <p class="footer-note">
-            This is an official computer-generated stock-in & supplier purchase voucher of ${pharmacy?.name || 'Netro Care Pharmacy'}.
+            This is an official computer-generated stock-in & supplier purchase voucher of ${pharmacy?.name || 'Pharmacy'}.
           </p>
         </div>
       </body>
@@ -310,8 +315,10 @@ export const printSupplierPaymentReceipt = (
             <div class="brand">
               <img src="${pharmacy?.logoUrl || logoUrl}" alt="Logo" class="logo" />
               <div>
-                <h2 style="margin:0; font-size:18px; font-weight:900;">Netro Adhunik Eye Hospital</h2>
+                <h2 style="margin:0; font-size:18px; font-weight:900;">${pharmacy?.name || 'Pharmacy'}</h2>
                 <div style="font-size:10px; font-weight:800; color:#008A3D;">SUPPLIER DUE PAYMENT RECEIPT</div>
+                ${pharmacy?.address ? `<div style="font-size:9.5px; color:#475569; margin-top:2px;">${pharmacy.address}</div>` : ''}
+                ${pharmacy?.phone ? `<div style="font-size:9.5px; color:#475569;">Phone: ${pharmacy.phone}</div>` : ''}
                 <div style="font-size:10px; color:#64748b;">${pharmacy?.address || 'Banani, Dhaka-1213'} | #${pharmacy?.id || '1001'}</div>
               </div>
             </div>

@@ -159,10 +159,15 @@ export const printPharmacyA4Slip = (
     })
     .join('');
 
-  const hospitalName = 'Netro Adhunik Eye Hospital';
+  const hospitalName = escapeSlipText(pharmacy?.name || 'Pharmacy');
   const subtitle = 'RETAIL PHARMACY & DISPENSARY CASH MEMO';
-  const outletAddress = pharmacy?.address || 'House 42, Road 11, Banani, Dhaka-1213, Bangladesh';
-  const hotline = `Hotline: ${pharmacy?.phone || '+880 9610-000999'} | Outlet #${pharmacy?.id || '1001'}`;
+  const outletAddress = escapeSlipText(pharmacy?.address || '');
+  const hotline = [
+    pharmacy?.phone ? `Hotline: ${escapeSlipText(pharmacy.phone)}` : '',
+    pharmacy?.id ? `Outlet #${pharmacy.id}` : '',
+  ]
+    .filter(Boolean)
+    .join(' | ');
 
   doc.open();
   doc.write(`
@@ -405,8 +410,8 @@ export const printPharmacyA4Slip = (
                 <p class="hospital-subtitle">${subtitle}</p>
               </div>
             </div>
-            <p class="address-info">${outletAddress}</p>
-            <p class="address-info">${hotline}</p>
+            ${outletAddress ? `<p class="address-info">${outletAddress}</p>` : ''}
+            ${hotline ? `<p class="address-info">${hotline}</p>` : ''}
           </div>
           <div class="voucher-badge">
             <div class="badge-no">${invoice.invoiceNo}</div>
@@ -507,7 +512,7 @@ export const printPharmacyA4Slip = (
           <div>
             <div class="signature-line"></div>
             <p class="signature-title">${invoice.sellerName ? `Sold by: ${escapeSlipText(invoice.sellerName)}` : 'Dispenser / Pharmacist / Cashier'}</p>
-            <p class="signature-sub">${pharmacy?.name || 'Netro Adhunik Eye Hospital Pharmacy'}</p>
+            <p class="signature-sub">${escapeSlipText(pharmacy?.name || 'Pharmacy')}</p>
           </div>
           <div>
             <div class="signature-line"></div>
@@ -537,5 +542,5 @@ export const printPharmacyA4Slip = (
   }, 300);
 };
 
-export { printPharmacySlip, getReceiptPaper, setReceiptPaper } from './printThermalReceipt';
+export { printPharmacySlip, printTestReceipt, getReceiptPaper, setReceiptPaper } from './printThermalReceipt';
 export type { ReceiptPaper } from './printThermalReceipt';

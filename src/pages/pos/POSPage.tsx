@@ -33,7 +33,7 @@ import {
 import { useQuoteMembershipQuery, type QuoteRequest } from '../../store/api/membershipApi';
 import { MemberBillPanel } from './MemberBillPanel';
 import { useAppSelector } from '../../store/hooks';
-import { printPharmacySlip, getReceiptPaper, setReceiptPaper, type ReceiptPaper } from '../../utils/printPharmacySlip';
+import { printPharmacySlip, printTestReceipt, getReceiptPaper, setReceiptPaper, type ReceiptPaper } from '../../utils/printPharmacySlip';
 import { useGetSellersQuery, roleLabel } from '../../store/api/sellerApi';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 
@@ -622,6 +622,14 @@ export const POSPage: React.FC = () => {
       >
         <Printer className="h-3.5 w-3.5 text-slate-400" />
         <span className="font-mono">{paper}mm</span>
+      </button>
+      <button
+        onClick={() => printTestReceipt(pharmacy, paper)}
+        type="button"
+        title="Print a short test slip to check the POS printer"
+        className="flex items-center h-8 px-2.5 rounded-lg border border-slate-200 hover:border-slate-300 bg-white text-slate-700 hover:text-emerald-700 text-xs font-medium transition cursor-pointer"
+      >
+        Test print
       </button>
       <button
         onClick={toggleFull}
