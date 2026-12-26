@@ -23,7 +23,8 @@ import {
   ArrowRightLeft,
 } from 'lucide-react';
 import { skipToken } from '@reduxjs/toolkit/query';
-import { useGetMedicinesQuery, type Medicine } from '../../store/api/medicineApi';
+import { useGetMedicinesQuery, useLazyGetMedicineBySkuQuery, type Medicine } from '../../store/api/medicineApi';
+import { isValidEan13 } from '../../lib/ean13';
 import { useCreatePharmacyInvoiceMutation } from '../../store/api/invoiceApi';
 import {
   useGetPharmacyCustomersQuery,
@@ -113,6 +114,11 @@ export const POSPage: React.FC = () => {
   // Queries & Mutations
   const { data: medicinesRes } = useGetMedicinesQuery({ limit: 200 });
   const allMedicines = useMemo(() => medicinesRes?.data || [], [medicinesRes]);
+  const [lookupBySku] = useLazyGetMedicineBySkuQuery();
+  const scannedMedsRef = useRef<Map<string, Medicine>>(new Map());
+  const medSearchInputRef = useRef<HTMLInputElement>(null);
+  const scanningSkuRef = useRef<string | null>(null);
+  const lastScanRef = useRef<{ code: string; at: number }>({ code: '', at: 0 });
 
   const [customerSearchTerm, setCustomerSearchTerm] = useState(prefillPhone || '');
   const [isCustomerDropdownOpen, setIsCustomerDropdownOpen] = useState(false);
@@ -215,17 +221,53 @@ export const POSPage: React.FC = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Filtered medicines for instant search
+  // Filtered medicines for instant search (name, generic, batch or barcode/SKU)
   const filteredMedicines = useMemo(() => {
     if (!medSearch.trim()) return [];
-    const term = medSearch.toLowerCase();
+    const term = medSearch.trim().toLowerCase();
     return allMedicines.filter(
       (m) =>
-        m.name.toLowerCase().includes(term) ||
-        m.generic.toLowerCase().includes(term) ||
-        m.batchNo.toLowerCase().includes(term)
+        (m.name || '').toLowerCase().includes(term) ||
+        (m.generic || '').toLowerCase().includes(term) ||
+        (m.batchNo || '').toLowerCase().includes(term) ||
+        (m.sku || '').toLowerCase().includes(term)
     );
   }, [allMedicines, medSearch]);
+
+  // Add a medicine by scanned EAN-13 / SKU barcode (works beyond the first 200 cached items)
+  const handleScanBarcode = async (rawCode: string) => {
+    const code = rawCode.trim();
+    if (!code || scanningSkuRef.current === code) return;
+    // Prevent double-add when a hardware scanner triggers onChange + Enter back-to-back
+    const now = Date.now();
+    if (lastScanRef.current.code === code && now - lastScanRef.current.at < 250) return;
+    lastScanRef.current = { code, at: now };
+    const localMatch = allMedicines.find((m) => (m.sku || '').trim() === code);
+    if (localMatch) {
+      handleAddMedicineToCart(localMatch);
+      setMedSearch('');
+      setIsMedDropdownOpen(false);
+      medSearchInputRef.current?.focus();
+      return;
+    }
+    scanningSkuRef.current = code;
+    try {
+      const res = await lookupBySku(code).unwrap();
+      if (res?.data) {
+        scannedMedsRef.current.set(res.data.id, res.data);
+        handleAddMedicineToCart(res.data);
+        setMedSearch('');
+        setIsMedDropdownOpen(false);
+        medSearchInputRef.current?.focus();
+      } else {
+        setErrorBanner(`No medicine found with barcode "${code}".`);
+      }
+    } catch {
+      setErrorBanner(`No medicine found with barcode "${code}".`);
+    } finally {
+      scanningSkuRef.current = null;
+    }
+  };
 
   // Handle Pick Existing Customer
   const handlePickCustomer = (c: PharmacyCustomer) => {
@@ -311,7 +353,7 @@ export const POSPage: React.FC = () => {
   const handleUpdateUnitType = (index: number, newUnitType: 'piece' | 'strip') => {
     const updated = [...cartItems];
     const item = updated[index];
-    const med = allMedicines.find((m) => m.id === item.medicineId);
+    const med = allMedicines.find((m) => m.id === item.medicineId) || scannedMedsRef.current.get(item.medicineId);
     if (!med) return;
 
     const piecePrice = Number(med.unitSellingPrice) || 5;
@@ -947,24 +989,46 @@ export const POSPage: React.FC = () => {
               <div ref={medSearchRef} className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
                 <input
+                  ref={medSearchInputRef}
                   type="text"
                   value={medSearch}
                   onChange={(e) => {
-                    setMedSearch(e.target.value);
+                    const val = e.target.value;
+                    setMedSearch(val);
                     setIsMedDropdownOpen(true);
+                    const trimmed = val.trim();
+                    if (isValidEan13(trimmed)) {
+                      void handleScanBarcode(trimmed);
+                    }
                   }}
                   onFocus={() => setIsMedDropdownOpen(true)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
-                      if (filteredMedicines.length > 0) {
+                      const code = medSearch.trim();
+                      if (!code) return;
+                      // Skip if onChange just auto-added this exact barcode moments ago
+                      if (lastScanRef.current.code === code && Date.now() - lastScanRef.current.at < 250) {
+                        setMedSearch('');
+                        setIsMedDropdownOpen(false);
+                        return;
+                      }
+                      const exactSku = allMedicines.find((m) => (m.sku || '').trim() === code);
+                      if (exactSku) {
+                        lastScanRef.current = { code, at: Date.now() };
+                        handleAddMedicineToCart(exactSku);
+                        setMedSearch('');
+                        setIsMedDropdownOpen(false);
+                      } else if (filteredMedicines.length > 0) {
                         handleAddMedicineToCart(filteredMedicines[0]);
                         setMedSearch('');
                         setIsMedDropdownOpen(false);
+                      } else if (/^\d{8,14}$/.test(code)) {
+                        void handleScanBarcode(code);
                       }
                     }
                   }}
-                  placeholder="Search medicine by name, generic or batch… press Enter to add the first match"
+                  placeholder="Search medicine by name, generic, batch or scan barcode… press Enter to add"
                   className="w-full h-9 pl-9 pr-8 rounded-lg border border-slate-300 focus:border-emerald-500 text-xs font-normal text-slate-900 placeholder:text-slate-400 focus:outline-hidden transition shadow-2xs"
                 />
                 {medSearch && (

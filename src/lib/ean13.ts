@@ -70,5 +70,5 @@ export const ean13Svg = (code: string, opts: Opts = {}): string => {
       `<text x="${quiet + 71 * moduleWidth}" y="${y}" text-anchor="middle" letter-spacing="${moduleWidth}" ${font}>${code.slice(7)}</text>`;
   }
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height + textH}" viewBox="0 0 ${width} ${height + textH}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/>${rects}${text}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height + textH}" viewBox="0 0 ${width} ${height + textH}" preserveAspectRatio="xMidYMid meet" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/>${rects}${text}</svg>`;
 };

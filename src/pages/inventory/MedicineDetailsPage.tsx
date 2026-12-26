@@ -63,34 +63,193 @@ const Panel: React.FC<{ icon: React.ElementType; title: string; right?: React.Re
   </section>
 );
 
-/** Opens a print window with a sheet of barcode stickers */
-const printBarcodeLabels = (med: MedicineDetail, copies: number, pharmacyName?: string) => {
+const LABEL_CFG_KEY = 'netro_barcode_label_cfg_v3';
+const LABEL_SIZES = [
+  { id: '50x25', label: '50×25mm', w: 50, h: 25, rotate: false },
+  { id: '50x30', label: '50×30mm', w: 50, h: 30, rotate: false },
+  { id: '40x25', label: '40×25mm', w: 40, h: 25, rotate: false },
+  { id: '40x30', label: '40×30mm', w: 40, h: 30, rotate: false },
+  { id: '38x25', label: '38×25mm', w: 38, h: 25, rotate: false },
+  { id: '30x50', label: '30×50mm', w: 30, h: 50, rotate: false },
+  { id: '25x50', label: '25×50mm', w: 25, h: 50, rotate: false },
+  { id: '25x38', label: '25×38mm', w: 25, h: 38, rotate: false },
+] as const;
+
+interface LabelConfig {
+  w: number;
+  h: number;
+  rotate: boolean;
+}
+
+const DEFAULT_LABEL_CFG: LabelConfig = { w: 50, h: 25, rotate: false };
+
+const getSavedLabelCfg = (): LabelConfig => {
+  try {
+    const raw = localStorage.getItem(LABEL_CFG_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const w = Number(parsed?.w);
+      const h = Number(parsed?.h);
+      if (Number.isFinite(w) && w >= 15 && w <= 120 && Number.isFinite(h) && h >= 15 && h <= 120) {
+        return { w, h, rotate: Boolean(parsed?.rotate) };
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return DEFAULT_LABEL_CFG;
+};
+
+const saveLabelCfg = (cfg: LabelConfig) => {
+  try {
+    localStorage.setItem(LABEL_CFG_KEY, JSON.stringify(cfg));
+  } catch {
+    /* ignore */
+  }
+};
+
+/**
+ * Prints barcode stickers — 1 label per page (medicine name + pure black EAN-13 barcode).
+ * Supports both horizontal (e.g. 50×30mm) and tall/rotated rolls (e.g. 30×50mm, 25×50mm).
+ */
+const printBarcodeLabels = (med: MedicineDetail, copies: number, cfg: LabelConfig, testFrame = false) => {
   if (!med.sku || !isValidEan13(med.sku)) return;
-  const svg = ean13Svg(med.sku, { moduleWidth: 1.4, height: 34 });
-  const price = n(med.unitSellingPrice);
+  const count = testFrame ? 1 : Math.max(1, Math.min(200, Math.floor(Number(copies) || 1)));
+  const w = Math.max(15, Math.min(120, Number(cfg.w) || 50));
+  const h = Math.max(15, Math.min(120, Number(cfg.h) || 30));
+
+  // Exact physical mm box — avoids Chromium splitting SVG across pages
+  const pageH = Math.max(10, Number((h - 0.5).toFixed(2)));
+  const boxW = cfg.rotate ? pageH : w;
+  const boxH = cfg.rotate ? w : pageH;
+  const padX = 2.5;
+  const padY = 1.6;
+  const innerW = Math.max(12, boxW - padX * 2);
+  const innerH = Math.max(10, boxH - padY * 2);
+
+  const nameH = Math.min(5.2, Math.max(3.6, innerH * 0.23));
+  const gapMm = 0.8;
+  const barW = innerW;
+  const barH = Math.max(8, innerH - nameH - gapMm);
+
+  // Match SVG internal aspect ratio to (barW x barH) so BOTH width & digits fill cleanly inside 1 sticker
+  const moduleWidth = 2;
+  const svgUnitsW = 117 * moduleWidth; // 22 quiet + 95 modules
+  const textUnitsH = 14;
+  const targetUnitsH = Math.max(34, Math.round(svgUnitsW / (barW / barH)));
+  const barUnitsH = Math.max(20, targetUnitsH - textUnitsH);
+
+  const svg = ean13Svg(med.sku, { moduleWidth, height: barUnitsH, color: '#000000', showText: true });
+  const nameFontPt = innerW <= 26 ? 6.5 : innerW <= 36 ? 7.5 : innerW <= 44 ? 8.5 : 9;
+
   const label = `
     <div class="label">
-      ${pharmacyName ? `<div class="shop">${esc(pharmacyName)}</div>` : ''}
-      <div class="name">${esc(med.name)}</div>
-      ${svg}
-      <div class="price">MRP ৳${price.toFixed(2)} / ${esc(med.smallestUnit || 'unit')}</div>
+      ${testFrame ? '<div class="frame"></div>' : ''}
+      <div class="inner">
+        <div class="name">${esc(med.name)}</div>
+        <div class="barcode">${svg}</div>
+      </div>
     </div>`;
-  const html = `<!doctype html><html><head><title>${esc(med.name)} labels</title><style>
-    @page { size: A4; margin: 8mm; }
-    body { font-family: Arial, sans-serif; margin: 0; }
-    .sheet { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; }
-    .label { border: 1px dashed #cbd5e1; border-radius: 4px; padding: 2mm; text-align: center; page-break-inside: avoid; }
-    .label svg { max-width: 100%; height: auto; }
-    .shop { font-size: 7pt; color: #64748b; }
-    .name { font-size: 8.5pt; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .price { font-size: 8pt; font-weight: 700; }
-  </style></head><body><div class="sheet">${Array.from({ length: copies }, () => label).join('')}</div>
-  <script>window.onload = () => { setTimeout(() => { window.print(); }, 200); };</script></body></html>`;
-  const w = window.open('', '_blank', 'width=900,height=700');
-  if (!w) return;
-  w.document.open();
-  w.document.write(html);
-  w.document.close();
+
+  const innerStyle = cfg.rotate
+    ? `
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: ${innerW.toFixed(2)}mm;
+      height: ${innerH.toFixed(2)}mm;
+      transform: translate(-50%, -50%) rotate(90deg);`
+    : `
+      width: ${innerW.toFixed(2)}mm;
+      height: ${innerH.toFixed(2)}mm;
+      margin: ${padY.toFixed(2)}mm auto 0;`;
+
+  const html = `<!doctype html><html><head><meta charset="utf-8" /><title>${esc(med.name)} labels</title><style>
+    @page { size: ${w}mm ${h}mm; margin: 0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: ${w}mm;
+      margin: 0;
+      padding: 0;
+      background: #fff;
+      color: #000;
+      font-family: Arial, 'Segoe UI', 'Nirmala UI', 'Noto Sans Bengali', sans-serif;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .label {
+      position: relative;
+      width: ${w}mm;
+      height: ${pageH}mm;
+      overflow: hidden;
+      page-break-inside: avoid;
+      break-inside: avoid;
+      page-break-after: always;
+      break-after: page;
+    }
+    .label:last-child { page-break-after: auto; break-after: auto; }
+    .frame {
+      position: absolute;
+      inset: 0.6mm;
+      border: 0.3mm solid #000;
+      pointer-events: none;
+    }
+    .inner {
+      ${innerStyle}
+      text-align: center;
+      overflow: hidden;
+    }
+    .name {
+      width: 100%;
+      height: ${nameH.toFixed(2)}mm;
+      line-height: ${nameH.toFixed(2)}mm;
+      font-size: ${nameFontPt}pt;
+      font-weight: 700;
+      color: #000;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-bottom: ${gapMm.toFixed(2)}mm;
+    }
+    .barcode {
+      width: ${barW.toFixed(2)}mm;
+      height: ${barH.toFixed(2)}mm;
+      margin: 0 auto;
+      overflow: hidden;
+    }
+    .barcode svg {
+      width: ${barW.toFixed(2)}mm;
+      height: ${barH.toFixed(2)}mm;
+      display: block;
+    }
+  </style></head><body>${Array.from({ length: count }, () => label).join('')}</body></html>`;
+
+  const iframe = document.createElement('iframe');
+  Object.assign(iframe.style, {
+    position: 'fixed',
+    right: '0',
+    bottom: '0',
+    width: '0',
+    height: '0',
+    border: '0',
+    visibility: 'hidden',
+  });
+  document.body.appendChild(iframe);
+  const doc = iframe.contentWindow?.document;
+  if (!doc) {
+    if (document.body.contains(iframe)) document.body.removeChild(iframe);
+    return;
+  }
+  doc.open();
+  doc.write(html);
+  doc.close();
+  setTimeout(() => {
+    iframe.contentWindow?.focus();
+    iframe.contentWindow?.print();
+    setTimeout(() => {
+      if (iframe.parentNode) document.body.removeChild(iframe);
+    }, 1500);
+  }, 250);
 };
 
 export const MedicineDetailsPage: React.FC = () => {
@@ -101,6 +260,16 @@ export const MedicineDetailsPage: React.FC = () => {
   const { pharmacy } = useAppSelector((state) => state.auth);
   const { data, isLoading, isError } = useGetMedicineByIdQuery(id, { skip: !id });
   const [labelCount, setLabelCount] = useState(24);
+  const [labelCfg, setLabelCfg] = useState<LabelConfig>(getSavedLabelCfg);
+  const updateLabelCfg = (patch: Partial<LabelConfig>) => {
+    setLabelCfg((prev) => {
+      const next = { ...prev, ...patch };
+      saveLabelCfg(next);
+      return next;
+    });
+  };
+  const selectedPresetId =
+    LABEL_SIZES.find((s) => s.w === labelCfg.w && s.h === labelCfg.h && s.rotate === labelCfg.rotate)?.id || 'custom';
 
   const med = data?.data;
 
@@ -412,23 +581,89 @@ export const MedicineDetailsPage: React.FC = () => {
             {barcodeSvg ? (
               <>
                 <div className="rounded-2xl border border-slate-100 p-3 flex justify-center [&>svg]:max-w-full [&>svg]:h-auto" dangerouslySetInnerHTML={{ __html: barcodeSvg }} />
-                <div className="mt-4 flex items-center gap-2">
-                  <input
-                    type="number"
-                    min={1}
-                    max={200}
-                    value={labelCount}
-                    onChange={(e) => setLabelCount(Math.min(200, Math.max(1, Number(e.target.value) || 1)))}
-                    className="w-20 h-10 px-3 rounded-xl border border-slate-200 text-xs font-mono"
-                    aria-label="Number of labels"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => printBarcodeLabels(med, labelCount, pharmacy?.name)}
-                    className="flex-1 h-10 rounded-xl bg-dark text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:bg-slate-800 cursor-pointer"
-                  >
-                    <Printer className="h-3.5 w-3.5" /> Print labels
-                  </button>
+                <div className="mt-4 space-y-2">
+                  <div className="grid grid-cols-[72px_1fr] gap-2">
+                    <input
+                      type="number"
+                      min={1}
+                      max={200}
+                      value={labelCount}
+                      onChange={(e) => setLabelCount(Math.min(200, Math.max(1, Number(e.target.value) || 1)))}
+                      className="w-full h-9 px-2.5 rounded-xl border border-slate-200 text-xs font-mono"
+                      aria-label="Number of labels"
+                      title="Number of labels"
+                    />
+                    <select
+                      value={selectedPresetId}
+                      onChange={(e) => {
+                        const preset = LABEL_SIZES.find((s) => s.id === e.target.value);
+                        if (preset) updateLabelCfg({ w: preset.w, h: preset.h, rotate: preset.rotate });
+                      }}
+                      aria-label="Label sticker size"
+                      className="w-full h-9 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-mono text-slate-700"
+                    >
+                      {LABEL_SIZES.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.label}
+                        </option>
+                      ))}
+                      {selectedPresetId === 'custom' && <option value="custom">Custom ({labelCfg.w}×{labelCfg.h}mm)</option>}
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[11px] font-mono">
+                    <label className="flex items-center gap-1 text-slate-500">
+                      <span>W</span>
+                      <input
+                        type="number"
+                        min={15}
+                        max={120}
+                        value={labelCfg.w}
+                        onChange={(e) => updateLabelCfg({ w: Number(e.target.value) || labelCfg.w })}
+                        className="w-12 h-7 px-1.5 rounded-lg border border-slate-200 text-slate-800"
+                      />
+                    </label>
+                    <span className="text-slate-300">×</span>
+                    <label className="flex items-center gap-1 text-slate-500">
+                      <span>H</span>
+                      <input
+                        type="number"
+                        min={15}
+                        max={120}
+                        value={labelCfg.h}
+                        onChange={(e) => updateLabelCfg({ h: Number(e.target.value) || labelCfg.h })}
+                        className="w-12 h-7 px-1.5 rounded-lg border border-slate-200 text-slate-800"
+                      />
+                    </label>
+                    <span className="text-slate-400">mm</span>
+                    <button
+                      type="button"
+                      onClick={() => updateLabelCfg({ rotate: !labelCfg.rotate })}
+                      className={`ml-auto h-7 px-2 rounded-lg border text-[10.5px] font-sans font-semibold cursor-pointer ${
+                        labelCfg.rotate
+                          ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                          : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {labelCfg.rotate ? '90° On' : '0°'}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-[1fr_auto] gap-2">
+                    <button
+                      type="button"
+                      onClick={() => printBarcodeLabels(med, labelCount, labelCfg)}
+                      className="h-10 rounded-xl bg-dark text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+                    >
+                      <Printer className="h-3.5 w-3.5" /> Print labels
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => printBarcodeLabels(med, 1, labelCfg, true)}
+                      title="Print 1 sticker with a border frame to verify alignment"
+                      className="h-10 px-3 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                    >
+                      Test
+                    </button>
+                  </div>
                 </div>
                 <p className="mt-2 text-[10.5px] text-slate-400">Stick these on the boxes — POS can scan them.</p>
               </>
